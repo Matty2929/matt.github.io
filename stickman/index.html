@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Stickman Showdown</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; touch-action: none;
+    -webkit-user-select: none; user-select: none; font-family: Impact, "Arial Black", sans-serif; }
+  #wrap { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+  #stage { position: relative; width: min(100vw, calc(100vh * 16 / 9)); aspect-ratio: 16 / 9; background: #140d1c; }
+  #stage video, #stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #stage video { object-fit: cover; transition: filter .6s ease; }
+  #stage video.dim { filter: brightness(.38) blur(3px) saturate(1.2); }
+  #stage video.hidden { visibility: hidden; }
+  #touch { position: absolute; inset: auto 0 0 0; display: none; justify-content: space-between;
+    padding: 0 2.5% 2.5%; pointer-events: none; }
+  #touch.on { display: flex; }
+  .pad { display: grid; gap: 8px; pointer-events: auto; }
+  .pad.dir { grid-template-columns: repeat(3, 56px); grid-template-rows: repeat(2, 56px); }
+  .pad.act { grid-template-columns: repeat(4, 64px); grid-template-rows: 64px; align-self: end; }
+  .pad button { border: 2px solid rgba(255,255,255,.5); border-radius: 50%; background: rgba(20,15,30,.45);
+    color: #fff; font: 20px Impact, "Arial Black", sans-serif; touch-action: none; }
+  .pad button.down { background: rgba(255,220,80,.55); }
+  .pad.dir [data-k="T_up"] { grid-column: 2; grid-row: 1; }
+  .pad.dir [data-k="T_left"] { grid-column: 1; grid-row: 2; }
+  .pad.dir [data-k="T_down"] { grid-column: 2; grid-row: 2; }
+  .pad.dir [data-k="T_right"] { grid-column: 3; grid-row: 2; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="stage">
+    <video id="intro" src="intro.mp4" muted playsinline preload="auto"></video>
+    <canvas id="game" width="1280" height="720"></canvas>
+    <div id="touch">
+      <div class="pad dir">
+        <button data-k="T_up">▲</button><button data-k="T_left">◀</button>
+        <button data-k="T_down">▼</button><button data-k="T_right">▶</button>
+      </div>
+      <div class="pad act">
+        <button data-k="T_punch">P</button><button data-k="T_kick">K</button><button data-k="T_block">B</button><button data-k="T_special">SP</button>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="game.js"></script>
+</body>
+</html>
