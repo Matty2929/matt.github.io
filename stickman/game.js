@@ -283,17 +283,34 @@ function setMuted(m) { muted = m; if (master) master.gain.setTargetAtTime(m ? 0 
 // Leaving the game (home button, other app, other tab, screen locked, page closed): silence everything
 // and pause a local fight; the sound comes back when the game is on screen again.
 function audioAway() {
-  if (actx && actx.state === 'running') actx.suspend();
+  if (actx) {
+    // three locks, because phones differ: volume to zero now, stop the music clock, then freeze the audio engine
+    master.gain.cancelScheduledValues(actx.currentTime); master.gain.setValueAtTime(0, actx.currentTime);
+    clearInterval(music.timer); music.timer = null; music.track = null;
+    if (actx.state === 'running') actx.suspend().catch(() => {});
+  }
   held.clear();
   if (typeof game !== 'undefined' && game.screen === 'fight' && !net.role && game.phase === 'fight' && !game.paused) {
     game.paused = true; game.showGuide = false; music.duck(true);
   }
 }
-function audioBack() { if (actx && actx.state === 'suspended' && !document.hidden) actx.resume(); }
+function audioBack() {
+  if (!actx || document.hidden) return;
+  const go = () => { master.gain.setValueAtTime(muted ? 0 : 0.6, actx.currentTime); music.sync(); };
+  if (actx.state === 'suspended') actx.resume().then(go, () => {}); else go();
+}
 document.addEventListener('visibilitychange', () => document.hidden ? audioAway() : audioBack());
 addEventListener('pagehide', audioAway);
 addEventListener('pageshow', audioBack);
 addEventListener('freeze', audioAway);
+addEventListener('resume', audioBack);
+// on a phone, the window losing focus means another app or the notification shade took over
+addEventListener('blur', () => { if (isTouch) audioAway(); });
+addEventListener('focus', () => { if (isTouch) audioBack(); });
+
+// music on/off is remembered between visits
+try { if (localStorage.getItem('stickman-music') === 'off') musicOn = false; } catch (e) {}
+function setMusic(on) { musicOn = on; music.sync(); try { localStorage.setItem('stickman-music', on ? 'on' : 'off'); } catch (e) {} }
 
 // One oscillator note. o = {freq, t, dur, peak, type, freq2, cutoff, attack, dest}
 function voice(o) {
@@ -447,7 +464,7 @@ const music = {
     if (!this.timer) this.timer = setInterval(() => this.tick(), 25);
   },
   tick() {
-    if (!this.track || !actx) return;
+    if (!this.track || !actx || document.hidden) return;
     const T = TRACKS[this.track], spb = 60 / ((this.track !== 'title' && this.bpm) || T.bpm) / 4;
     while (this.next < actx.currentTime + 0.15) { T.step(this.step, this.next, spb); this.step++; this.next += spb; }
   },
@@ -2805,7 +2822,7 @@ const game = {
   handleGlobalKeys() {
     if (this.screen === 'online' && net.view === 'code') return;   // M / N are letters while typing a game code
     if (pressed.has('KeyM')) { setMuted(!muted); this.say(muted ? 'SOUND OFF' : 'SOUND ON'); }
-    if (pressed.has('KeyN')) { musicOn = !musicOn; music.sync(); this.say(musicOn ? 'MUSIC ON' : 'MUSIC OFF'); }
+    if (pressed.has('KeyN')) { setMusic(!musicOn); this.say(musicOn ? 'MUSIC ON' : 'MUSIC OFF'); }
   },
 
   // ----- screens -----
@@ -3723,7 +3740,20 @@ const game = {
     return ['select', 'stage', 'rsetup', 'rselect', 'controls'].includes(sc);
   },
 
+  // touch music button: top-right on every menu, and on the pause screen during a fight
+  musicBtn() {
+    if (this.screen === 'loading' || (this.screen === 'online' && net.view === 'code')) return null;
+    if (this.screen === 'fight' && !this.paused) return null;
+    return [W - 184, 12, 170, 52];
+  },
+
   drawTouchOverlay() {
+    const mb = this.musicBtn();
+    if (mb) {
+      ctx.fillStyle = 'rgba(14,9,22,.85)'; ctx.fillRect(...mb);
+      ctx.strokeStyle = musicOn ? '#ffd23c' : '#888'; ctx.lineWidth = 3; ctx.strokeRect(...mb);
+      smallText(musicOn ? '♪ MUSIC ON' : '♪ MUSIC OFF', mb[0] + mb[2] / 2, mb[1] + 26, 24, musicOn ? '#ffd23c' : '#aaa');
+    }
     if (this.touchBack()) {
       ctx.fillStyle = 'rgba(14,9,22,.85)'; ctx.fillRect(14, 12, 150, 52);
       ctx.strokeStyle = '#ffd23c'; ctx.lineWidth = 3; ctx.strokeRect(14, 12, 150, 52);
@@ -4519,6 +4549,7 @@ canvas.addEventListener('pointerdown', e => {
   const inside = ([rx, ry, rw, rh]) => x >= rx && x <= rx + rw && y >= ry && y <= ry + rh;
   if (game.screen === 'loading') return game.toTitle();
   if (isTouch && game.touchBack() && inside([14, 12, 150, 52])) { pressed.add('Escape'); sfx.blip(); return; }
+  if (isTouch && game.musicBtn() && inside(game.musicBtn())) { setMusic(!musicOn); sfx.blip(); return; }
   if (game.screen === 'controls') return game.clickControls(x, y);
   if (game.screen === 'title') {
     game.menuRects.forEach((rc, i) => { if (inside(rc)) { game.menuSel = i; game.choose(i); } });
