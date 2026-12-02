@@ -955,7 +955,7 @@ class Fighter {
       walkPh: 0, hitDone: false, stun: 0, timer: 0, inv: 0, hist: [], lastAtk: null, lastAtkEnd: -9,
       atkId: 0, jk: false, jkT: 0, clock: Math.random() * 3, combo: 0, frozen: 0, alpha: 1, hover: false, flinch: 0, armor: 0,
       meter: this.meter || 0, readyShown: false, spKind: null, poison: 0, cut: null, hitWall: false,
-      focus: null, focusT: 0, lastAtt: null, lastAttT: -9, hitSide: { '-1': null, '1': null }, breakT: -9,
+      focus: null, focusT: 0, lastAtt: null, lastAttT: -9, hitSide: { '-1': null, '1': null }, breakT: -9, revT: 0, revived: false,
     });
     this.pose = { ...POSES.stance };
     this.skel = skeleton(this.pose, x, 0, f, this.sc);
@@ -1159,7 +1159,7 @@ class Fighter {
         this.alpha = dashing ? 0.55 : 1; this.inv = dashing ? 0.1 : this.inv;
         if ((this.x <= 61 || this.x >= W - 61) && t > 0.25) this.hitWall = true;
         for (const d of game.fighters) {               // remember who we passed through
-          if (d === this || d.downed || d.inv > 0 || this.cut.includes(d) || Math.abs(d.air - this.air) > 120) continue;
+          if (d === this || d.out || !isFoe(this, d) || d.downed || d.inv > 0 || this.cut.includes(d) || Math.abs(d.air - this.air) > 120) continue;
           const side = Math.sign(d.x - this.x), was = this.cutSide.get(d);
           if (was !== undefined && side !== was && side !== 0) this.cut.push(d);
           this.cutSide.set(d, side);
@@ -1356,10 +1356,17 @@ class Fighter {
 
 const JOINT_OF = { ff: 'fe', bf: 'be', fs: 'fk', bs: 'bk' };
 
+// teams: fighters on the same team never hurt each other
+const isFoe = (a, d) => !!a && !!d && a !== d && !(a.team !== undefined && a.team === d.team);
+const TEAM_NAMES = ['BLUE', 'RED'], TEAM_COL = ['#2d78f0', '#e63737'], TEAM_COL2 = ['#7fb8ff', '#ff9a8a'];
+const teamOf = (i, together) => together ? (i < 2 ? 0 : 1) : i % 2;
+const TEAM_MODES = { ffa: 'FREE-FOR-ALL', tag: 'TAG TEAM 2 VS 2', team: 'TEAM BATTLE 2 VS 2' };
+const MODE_KEYS = Object.keys(TEAM_MODES);
+
 function tryHit(a, d) {
   const act = a.activeHit();
   if (!act || a.hitDone) return;
-  if (d.inv > 0 || d.downed) return;
+  if (d.inv > 0 || d.downed || d.out || !isFoe(a, d)) return;
   const tip = a.skel[act.limb], joint = a.skel[JOINT_OF[act.limb]], s = d.skel;
   for (const u of [1, 0.75, 0.5, 0.3]) {
     const p = [lerp(joint[0], tip[0], u), lerp(joint[1], tip[1], u)];
@@ -1869,7 +1876,7 @@ const r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100;
 
 const net = {
   room: null, mock: false, lan: false, lanUrls: [], checked: false, game: null, role: null, code: null, view: 'menu', sel: 0, msg: '', msgT: 0,
-  settings: { max: 4, cpu: true, stage: 0 }, myChar: 0, myReady: false, firstSeen: {}, lastLobby: '', lastLobbyAd: '',
+  settings: { max: 4, cpu: true, stage: 0, mode: 'ffa', together: true }, myChar: 0, myReady: false, firstSeen: {}, lastLobby: '', lastLobbyAd: '',
   mySlot: -1, evId: 0, evLog: [], lastEv: -1, ic: { u: 0, p: 0, k: 0, s: 0 }, lastInp: '', seen: {}, missing: {},
   lastSnapObj: null, cfgKey: '', hostGoneT: 0, rowRects: [], lastPhase: null,
   p2p: false, pipe: null, p2pTok: 0, codeBuf: '', autoJoin: null,
@@ -1994,17 +2001,21 @@ const net = {
     for (const p of ps) if (!(p.peer in this.firstSeen)) this.firstSeen[p.peer] = p.sameTab ? -1 : now;
     return ps.filter(p => p.sameTab || (p.presence && p.presence.role === 'player'))
       .sort((a, b) => this.firstSeen[a.peer] - this.firstSeen[b.peer])
-      .slice(0, this.settings.max)
+      .slice(0, this.maxFighters())
       .map(p => ({ peer: p.peer, me: p.sameTab, char: p.sameTab ? this.myChar : clamp(p.presence.char | 0, 0, ROSTER.length - 1), ready: p.sameTab || !!p.presence.ready }));
   },
+
+  maxFighters() { return this.settings.mode !== 'ffa' ? 4 : this.settings.max; },
+  cpuFill() { return this.settings.mode !== 'ffa' || this.settings.cpu; },
 
   pushLobby(started) {
     if (this.role !== 'host') return;
     const sl = this.slots();
-    const lobby = { order: sl.map(s => s.peer), max: this.settings.max, cpu: this.settings.cpu, stage: this.settings.stage, diff: game.diff, started: !!started };
+    const lobby = { order: sl.map(s => s.peer), max: this.maxFighters(), cpu: this.cpuFill(), stage: this.settings.stage, diff: game.diff, started: !!started,
+      mode: this.settings.mode, together: this.settings.together };
     const key = JSON.stringify(lobby) + this.myChar;
     if (key !== this.lastLobby) { this.lastLobby = key; this.game.presence({ role: 'host', char: this.myChar, ready: true, lobby }); }
-    const ad = { code: this.code, n: sl.length, max: this.settings.max, open: !started && sl.length < this.settings.max };
+    const ad = { code: this.code, n: sl.length, max: this.maxFighters(), open: !started && sl.length < this.maxFighters() };
     const adKey = JSON.stringify(ad);
     if (adKey !== this.lastLobbyAd) { this.lastLobbyAd = adKey; this.room.presence({ host: ad }).catch(() => {}); }
     this.started = !!started;
@@ -2015,16 +2026,18 @@ const net = {
     if (!sl.every(s => s.ready)) return this.say('Waiting for everyone to press READY.');
     const specs = sl.map((s, i) => ({ char: ROSTER[s.char], tag: i === 0 ? 'HOST' : `P${i + 1}`,
       ctrl: s.me ? { type: 'kb', scheme: SCHEMES.solo } : { type: 'net', peer: s.peer } }));
-    if (this.settings.cpu) while (specs.length < this.settings.max) {
+    if (this.cpuFill()) while (specs.length < this.maxFighters()) {
       const free = ROSTER.map((c, i) => i).filter(i => !specs.some(s => s.char === ROSTER[i]));
       const pick = free.length ? free[Math.floor(Math.random() * free.length)] : Math.floor(Math.random() * ROSTER.length);
       specs.push({ char: ROSTER[pick], tag: 'CPU', ctrl: { type: 'cpu', ai: new CPU(DIFF_NAMES[game.diff]) } });
     }
     if (specs.length < 2) return this.say('You need at least 2 fighters — wait for a friend or turn CPU FILL on.');
     this.seen = {}; this.missing = {}; this.evLog = []; this.mySlot = 0;
+    const tm = this.settings.mode !== 'ffa' ? this.settings.mode : null;
+    if (tm) specs.forEach((sp, i) => { sp.team = teamOf(i, this.settings.together); });
     game.mode = specs.length > 2 ? 'rumble' : 'vs'; game.twoP = false; game.roundsToWin = 2;
     game.stage = visibleStages()[this.settings.stage] || STAGES[0];
-    game.setFighters(specs);
+    game.setFighters(specs, tm);
     game.beginFight();
     this.pushLobby(true);
   },
@@ -2065,6 +2078,8 @@ const net = {
         f.frozen > 0 ? 1 : 0, f.flinch > 0 ? 1 : 0, STATES.indexOf(f.state), f.jk ? 1 : 0, f.inv > 0 ? 1 : 0, ...KEYS.map(k => Math.round(f.pose[k]))]),
       p: g.projs.slice(0, 12).map(p => [PROJ_KINDS.indexOf(p.kind), Math.round(p.x), Math.round(p.y), Math.round(p.vx), r2(p.t), r2(p.life), r2(p.delay || 0)]),
       e: this.evLog,
+      tmd: g.teamMode || 0, tms: g.fighters.map(f => f.team === undefined ? -1 : f.team), out: g.fighters.map(f => f.elim ? 2 : f.out ? 1 : 0),
+      ct: g.champTeam, tw: g.teamWins, rv: g.fighters.map(f => r2(f.revT || 0)), tq: g.tagQ || 0,
     };
     this.game.presence({ snap });
   },
@@ -2101,12 +2116,13 @@ const net = {
     const h = this.guestTick(dt);
     if (!h || !h.presence.snap) return;
     const s = h.presence.snap, g = game;
-    const cfg = s.f.map(f => f[0] + ':' + f[1]).join(',') + '|' + s.st;
+    const tms = s.tms || [];
+    const cfg = s.f.map(f => f[0] + ':' + f[1]).join(',') + '|' + s.st + '|' + (s.tmd || '') + tms.join('');
     if (cfg !== this.cfgKey) {
       this.cfgKey = cfg;
       g.mode = s.md; g.twoP = false; g.roundsToWin = s.rw;
       g.stage = STAGES[s.st] || STAGES[0];
-      g.setFighters(s.f.map(f => ({ char: ROSTER[f[0]] || ROSTER[0], tag: f[1], ctrl: { type: 'remote' } })));
+      g.setFighters(s.f.map((f, i) => ({ char: ROSTER[f[0]] || ROSTER[0], tag: f[1], ctrl: { type: 'remote' }, team: tms[i] >= 0 ? tms[i] : undefined })), s.tmd || null);
       g.fighters.forEach((f, i) => { const d = s.f[i]; f.x = d[2]; f.air = d[3]; });
       g.enterFightScreen();
       g.effects = []; g.parts = []; g.pops = [];
@@ -2115,6 +2131,9 @@ const net = {
       this.lastSnapObj = s;
       Object.assign(g, { phase: s.ph, phaseT: s.pt, timer: s.tm, round: s.rd, koText: s.kt, perfect: !!s.pf, flash: Math.max(g.flash, s.fl), shakeAmt: Math.max(g.shakeAmt, s.sh) });
       g.koWinner = g.fighters[s.kw] || null;
+      g.champTeam = s.ct === undefined ? -1 : s.ct; g.teamWins = s.tw || [0, 0]; g.tagQ = s.tq || null;
+      (s.out || []).forEach((o, i) => { const f = g.fighters[i]; if (f) { f.out = o > 0; f.elim = o === 2; } });
+      (s.rv || []).forEach((v, i) => { if (g.fighters[i]) g.fighters[i].revT = v; });
       g.champ = g.fighters[s.ch] || null;
       if (s.su) { g.superT = s.su[3]; g.superF = g.fighters[s.su[0]]; g.superText = s.su[1] || null; g.superSub = s.su[2] || null; } else g.superT = 0;
       s.f.forEach((d, i) => {
@@ -2130,7 +2149,7 @@ const net = {
       for (const ev of evs) if (ev[0] > this.lastEv) { this.lastEv = ev[0]; this.replay(ev); }
       // music follows the phase
       if (s.ph !== this.lastPhase) {
-        if (s.ph === 'over') { music.play(null); music.jingle(s.ch === this.mySlot); }
+        if (s.ph === 'over') { const me = g.fighters[this.mySlot]; music.play(null); music.jingle(g.teamMode && me ? me.team === g.champTeam : s.ch === this.mySlot); }
         else if (this.lastPhase === 'over' && s.ph === 'intro') { music.track = null; music.play(g.stage.track || 'fight'); }
         this.lastPhase = s.ph;
       }
@@ -2180,8 +2199,9 @@ const net = {
       { label: 'BACK', act: () => game.toTitle() }];
   },
   lobbyRows() {
+    const team = this.settings.mode !== 'ffa';
     return this.role === 'host'
-      ? ['FIGHTER', 'MAX FIGHTERS', 'CPU FILL', 'STAGE', 'CPU LEVEL', ...(this.p2p ? ['COPY INVITE LINK'] : []), 'START FIGHT', 'LEAVE']
+      ? ['FIGHTER', 'MODE', ...(team ? ['TEAMS'] : ['MAX FIGHTERS', 'CPU FILL']), 'STAGE', 'CPU LEVEL', ...(this.p2p ? ['COPY INVITE LINK'] : []), 'START FIGHT', 'LEAVE']
       : ['FIGHTER', 'READY', 'LEAVE'];
   },
 
@@ -2232,7 +2252,9 @@ const net = {
     if (row === 'FIGHTER') {
       this.myChar = (this.myChar + (d || 1) + n) % n; sfx.blip();
       if (this.role === 'client') this.game.presence({ char: this.myChar });
-    } else if (row === 'MAX FIGHTERS') { st.max = 2 + ((st.max - 2 + (d || 1) + 3) % 3); sfx.blip(); }
+    } else if (row === 'MODE') { st.mode = MODE_KEYS[(MODE_KEYS.indexOf(st.mode) + (d || 1) + 3) % 3]; this.sel = Math.min(this.sel, this.lobbyRows().length - 1); sfx.blip(); }
+    else if (row === 'TEAMS') { st.together = !st.together; sfx.blip(); }
+    else if (row === 'MAX FIGHTERS') { st.max = 2 + ((st.max - 2 + (d || 1) + 3) % 3); sfx.blip(); }
     else if (row === 'CPU FILL') { st.cpu = !st.cpu; sfx.blip(); }
     else if (row === 'STAGE') { const m = visibleStages().length; st.stage = (st.stage + (d || 1) + m) % m; sfx.blip(); }
     else if (row === 'CPU LEVEL') { game.diff = (game.diff + (d || 1) + 3) % 3; sfx.blip(); }
@@ -2306,7 +2328,8 @@ const net = {
 
   drawLobby() {
     const host = this.role === 'host', hp = host ? null : this.hostPeer(), lobby = host ? null : hp && hp.presence.lobby;
-    const max = host ? this.settings.max : lobby ? lobby.max : 4;
+    const max = host ? this.maxFighters() : lobby ? lobby.max : 4;
+    const lmode = host ? this.settings.mode : lobby ? lobby.mode || 'ffa' : 'ffa', ltog = host ? this.settings.together : lobby ? lobby.together !== false : true;
     smallText(`ROOM  ${String(this.code).toUpperCase()}`, W / 2, 118, 30, '#ffd23c');
     // player slots
     let slots;
@@ -2320,10 +2343,11 @@ const net = {
         return { peer, me: peer === me, char: clamp(pr.char | 0, 0, ROSTER.length - 1), ready: pr.role === 'host' || !!pr.ready, host: pr.role === 'host' };
       }).filter(Boolean);
     }
-    const cpuFill = host ? this.settings.cpu : lobby ? lobby.cpu : false;
+    const cpuFill = host ? this.cpuFill() : lobby ? lobby.cpu : false;
     for (let i = 0; i < max; i++) {
-      const x = 70, y = 160 + i * 116, s = slots[i];
-      panel(x, y, 560, 104, s && s.me ? '#ffd23c' : 'rgba(255,255,255,.18)');
+      const x = 70, y = 160 + i * 116, s = slots[i], tcol = lmode !== 'ffa' ? TEAM_COL[teamOf(i, ltog)] : null;
+      panel(x, y, 560, 104, s && s.me ? '#ffd23c' : tcol || 'rgba(255,255,255,.18)');
+      if (tcol) smallText(`TEAM ${TEAM_NAMES[teamOf(i, ltog)]}`, x + 540, y + 22, 15, TEAM_COL2[teamOf(i, ltog)], 'right');
       if (s) {
         drawPreview(ROSTER[s.char], false, x + 60, y + 96, 0.42, 1, game.t + i);
         smallText(`${i === 0 ? 'HOST' : 'PLAYER ' + (i + 1)}${s.me ? '  (YOU)' : ''}`, x + 130, y + 30, 22, s.me ? '#ffd23c' : '#fff', 'left');
@@ -2336,10 +2360,11 @@ const net = {
     const st = host ? this.settings : lobby || this.settings;
     const stages = visibleStages();
     const val = row => row === 'FIGHTER' ? ROSTER[this.myChar].name
+      : row === 'MODE' ? TEAM_MODES[st.mode || 'ffa'] : row === 'TEAMS' ? (st.together ? 'HOST + P2 TOGETHER' : 'HOST VS P2')
       : row === 'MAX FIGHTERS' ? String(st.max) : row === 'CPU FILL' ? (st.cpu ? 'ON' : 'OFF')
       : row === 'STAGE' ? (stages[st.stage] || stages[0]).name : row === 'CPU LEVEL' ? DIFF_NAMES[game.diff]
       : row === 'READY' ? (this.myReady ? 'YES ✓' : 'NO') : '';
-    const step = rows.length > 7 ? 50 : 58;
+    const step = rows.length > 8 ? 46 : rows.length > 7 ? 50 : 58;
     rows.forEach((row, i) => {
       const y = 175 + i * step, sel = i === this.sel, x = 680;
       if (sel) { ctx.fillStyle = 'rgba(127,233,255,.16)'; ctx.fillRect(x, y - 24, 530, 48); }
@@ -2349,7 +2374,7 @@ const net = {
       this.rowRects.push([x, y - 24, 530, 48]);
     });
     if (!host) {
-      smallText(lobby ? `Host settings: ${lobby.max} fighters · CPU fill ${lobby.cpu ? 'on' : 'off'} · ${(stages[lobby.stage] || stages[0]).name}` : 'Connecting to the host…', 945, 175 + rows.length * step + 10, 17, '#c9b8d6');
+      smallText(lobby ? `Host settings: ${lobby.mode && lobby.mode !== 'ffa' ? TEAM_MODES[lobby.mode] : `${lobby.max} fighters · CPU fill ${lobby.cpu ? 'on' : 'off'}`} · ${(stages[lobby.stage] || stages[0]).name}` : 'Connecting to the host…', 945, 175 + rows.length * step + 10, 17, '#c9b8d6');
       smallText(this.myReady ? 'Waiting for the host to start the fight…' : 'Pick your fighter, then set READY.', 945, 175 + rows.length * step + 40, 19, '#ffd23c');
     } else if (this.p2p) {
       smallText(`Friends: ONLINE → JOIN WITH CODE → ${String(this.code).toUpperCase()}`, 945, 175 + rows.length * step + 10, 18, '#c9b8d6');
@@ -2385,7 +2410,9 @@ const game = {
   fighters: [], ctrl: [], stage: STAGES[0], stageSel: 0,
   get p1() { return this.fighters[0]; },
   get p2() { return this.fighters[1]; },
-  rumble: { count: 3, p2: false, sel: null, row: 0 },
+  rumble: { count: 3, p2: false, sel: null, row: 0, mode: 'ffa', together: true },
+  teamMode: null, teamWins: [0, 0], champTeam: -1, tagQ: null,
+  live() { return this.fighters.filter(f => !f.out); },
   sel: { c: [0, 1], lock: [false, false], roll: 0, rollT: 0, doneT: 0 },
   cpu: null, round: 1, phase: 'intro', phaseT: 0, timer: 60, koWinner: null, koText: 'K.O.!',
   effects: [], parts: [], pops: [], projs: [], flakes: [], shakeAmt: 0, freeze: 0, flash: 0, slow: 0,
@@ -2486,7 +2513,7 @@ const game = {
         if (p.t > p.delay + 0.35) continue;
       }
       for (const d of this.fighters) {
-        if (d === p.owner || p.dead || p.spent || d.downed || d.inv > 0) continue;
+        if (d === p.owner || d.out || !isFoe(p.owner, d) || p.dead || p.spent || d.downed || d.inv > 0) continue;
         if ((p.kind === 'wave' || p.kind === 'chi' || p.kind === 'boom' || p.kind === 'twister') && (p.hits || []).includes(d)) continue;
         if (p.kind === 'twister' && p.cd && p.cd.get(d) > p.t) continue;
         const s = d.skel, pt = [p.x, p.y];
@@ -2507,7 +2534,7 @@ const game = {
           }
           if (p.kind === 'boom') { (p.hits = p.hits || []).push(d); d.takeHit(p.act, p.owner, pt, p.x - Math.sign(p.vx) * 40); continue; }
           if (p.kind === 'spike') p.spent = true;
-          else if ((p.kind === 'wave' || p.kind === 'chi') && this.fighters.length > 2) (p.hits = p.hits || []).push(d);   // a shockwave rolls through crowds
+          else if ((p.kind === 'wave' || p.kind === 'chi') && this.live().length > 2) (p.hits = p.hits || []).push(d);   // a shockwave rolls through crowds
           else p.dead = true;
           d.takeHit(p.act, p.owner, p.kind === 'spike' ? [d.x, GROUND - 60] : pt, p.x - Math.sign(p.vx) * 40);
         }
@@ -2569,12 +2596,14 @@ const game = {
   },
 
   // specs: [{ char, tag, ctrl, possessed? }] — builds the fighter list and their controllers
-  setFighters(specs) {
+  setFighters(specs, teamMode = null) {
     const seen = {};
+    this.teamMode = teamMode;
     this.fighters = specs.map((sp, i) => {
       const n = seen[sp.char.name] = (seen[sp.char.name] || 0) + 1;
       const f = new Fighter(sp.char, n === 2);
       f.slot = i; f.tag = sp.tag; f.charIdx = ROSTER.indexOf(sp.char);
+      f.team = sp.team; f.out = false; f.elim = false; f.keepHp = null;
       if (n >= 3) { f.look.color = shade(sp.char.color, n === 3 ? 0.45 : -0.35); f.look.dark = shade(sp.char.dark, n === 3 ? 0.35 : -0.35); }
       if (sp.possessed) f.possess();
       return f;
@@ -2584,18 +2613,26 @@ const game = {
   },
 
   startRumble() {
-    const r = this.rumble.sel;
+    const r = this.rumble.sel, tm = this.rumble.mode !== 'ffa' ? this.rumble.mode : null;
     this.setFighters(r.c.map((c, i) => ({
+      team: tm ? teamOf(i, this.rumble.together) : undefined,
       char: ROSTER[c], tag: r.ctrl[i] === 'cpu' ? 'CPU' : r.ctrl[i] === 'kb1' ? 'P1' : r.ctrl[i] === 'kb2' ? 'P2' : `PAD ${+r.ctrl[i].slice(3) + 1}`,
       ctrl: r.ctrl[i] === 'cpu' ? { type: 'cpu', ai: new CPU(DIFF_NAMES[this.diff]) }
         : r.ctrl[i] === 'kb1' ? { type: 'kb', scheme: this.rumble.p2 ? SCHEMES.p1 : SCHEMES.solo }
         : r.ctrl[i] === 'kb2' ? { type: 'kb', scheme: SCHEMES.p2 } : { type: 'pad', index: +r.ctrl[i].slice(3) },
-    })));
+    })), tm);
     this.beginFight();
   },
 
   beginFight() {
     this.round = 1;
+    this.teamWins = [0, 0]; this.champTeam = -1; this.tagQ = null;
+    if (this.teamMode === 'tag') {
+      // each team fights one at a time, in a random order; the first pair is random too
+      this.tagQ = [0, 1].map(t => this.fighters.filter(f => f.team === t).map(f => f.slot).sort(() => Math.random() - 0.5));
+      this.fighters.forEach(f => { f.out = true; f.elim = false; f.wins = 0; });
+      this.tagQ.forEach(q => { if (q.length) this.fighters[q[0]].out = false; });
+    }
     this.enterFightScreen();
     this.startRound();
   },
@@ -2636,7 +2673,7 @@ const game = {
   },
 
   openRumbleSelect() {
-    const humans = this.rumbleHumans(), n = Math.max(this.rumble.count, humans.length);
+    const humans = this.rumbleHumans(), n = this.rumble.mode !== 'ffa' ? 4 : Math.max(this.rumble.count, humans.length);
     const ctrl = [...humans]; while (ctrl.length < n) ctrl.push('cpu');
     const prev = this.rumble.sel;
     this.rumble.sel = { c: ctrl.map((_, i) => prev && prev.c[i] !== undefined ? prev.c[i] : i % ROSTER.length), lock: ctrl.map(() => false), ctrl, doneT: 0, roll: 0, rollT: 0 };
@@ -2644,7 +2681,7 @@ const game = {
   },
 
   updateRumbleSetup() {
-    const r = this.rumble, rows = 5, has = k => pressed.has(k);
+    const r = this.rumble, rows = 7, has = k => pressed.has(k);
     const up = has('ArrowUp') || has('KeyW') || anyPadPressed('up'), dn = has('ArrowDown') || has('KeyS') || anyPadPressed('down');
     const lf = has('ArrowLeft') || has('KeyA') || anyPadPressed('left'), rt = has('ArrowRight') || has('KeyD') || anyPadPressed('right');
     const ok = CONFIRM_KEYS.some(has) || anyPadPressed('punch');
@@ -2655,11 +2692,13 @@ const game = {
   },
 
   rumbleRow(row, d, ok) {
-    const r = this.rumble;
-    if (row === 0) { r.count = r.count === 3 ? 4 : 3; sfx.blip(); }
-    else if (row === 1) { r.p2 = !r.p2; sfx.blip(); }
-    else if (row === 3) { this.diff = (this.diff + (d || 1) + 3) % 3; sfx.blip(); }
-    else if (row === 4 && ok) { sfx.select(); this.openRumbleSelect(); }
+    const r = this.rumble, team = r.mode !== 'ffa';
+    if (row === 0) { r.mode = MODE_KEYS[(MODE_KEYS.indexOf(r.mode) + (d || 1) + 3) % 3]; sfx.blip(); }
+    else if (row === 1 && !team) { r.count = r.count === 3 ? 4 : 3; sfx.blip(); }
+    else if (row === 2 && team) { r.together = !r.together; sfx.blip(); }
+    else if (row === 3) { r.p2 = !r.p2; sfx.blip(); }
+    else if (row === 5) { this.diff = (this.diff + (d || 1) + 3) % 3; sfx.blip(); }
+    else if (row === 6 && ok) { sfx.select(); this.openRumbleSelect(); }
   },
 
   updateRumbleSelect(dt) {
@@ -2702,11 +2741,16 @@ const game = {
 
   drawRumbleSetup() {
     ctx.fillStyle = 'rgba(10,6,16,.6)'; ctx.fillRect(0, 0, W, H);
-    bigText('ROYAL RUMBLE', 70, 80, '#ff3c32', '#ffe65a');
-    smallText('Everyone for themselves — the last fighter standing wins the round. First to 2 rounds wins!', W / 2, 140, 20, '#fff');
-    const r = this.rumble, humans = this.rumbleHumans();
+    const r = this.rumble, humans = this.rumbleHumans(), team = r.mode !== 'ffa';
+    bigText(r.mode === 'tag' ? 'TAG TEAM' : r.mode === 'team' ? 'TEAM BATTLE' : 'ROYAL RUMBLE', 70, 76, '#ff3c32', '#ffe65a');
+    smallText(r.mode === 'tag' ? 'Two teams of 2. One fighter per team at a time — lose and your partner tags in. The winner stays on!'
+      : r.mode === 'team' ? 'Two teams of 2, all on stage. No friendly fire — crouch beside a fallen partner to revive them. First team to 2 rounds!'
+      : 'Everyone for themselves — the last fighter standing wins the round. First to 2 rounds wins!', W / 2, 132, 19, '#fff');
+    const n = team ? 4 : Math.max(r.count, humans.length);
     const rows = [
-      ['FIGHTERS', `◀ ${Math.max(r.count, humans.length)} ▶`],
+      ['MODE', `◀ ${TEAM_MODES[r.mode]} ▶`],
+      ['FIGHTERS', team ? '4  (2 per team)' : `◀ ${n} ▶`],
+      ['TEAMS', team ? `◀ ${r.together ? 'P1 + P2 TOGETHER' : 'P1 VS P2'} ▶` : '—'],
       ['PLAYER 2 ON KEYBOARD', `◀ ${r.p2 ? 'ON' : 'OFF'} ▶`],
       ['GAMEPADS', padCount ? `${padCount} connected — each one joins as a player` : 'none found (press a button on one to wake it)'],
       ['CPU LEVEL', `◀ ${DIFF_NAMES[this.diff]} ▶`],
@@ -2714,22 +2758,29 @@ const game = {
     ];
     this.rowRects = [];
     rows.forEach(([k, v], i) => {
-      const y = 220 + i * 64, sel = i === r.row;
-      if (sel) { ctx.fillStyle = 'rgba(255,210,60,.16)'; ctx.fillRect(220, y - 26, 840, 52); }
-      if (i === 4) bigText('START  ▶', sel ? 40 : 34, y, sel ? '#ffd23c' : '#fff', '#140f19');
-      else { smallText(k, 250, y, 26, sel ? '#ffd23c' : '#fff', 'left'); smallText(v, 1030, y, i === 2 ? 18 : 26, i === 2 ? '#c9b8d6' : '#ffd23c', 'right'); }
-      this.rowRects.push([220, y - 26, 840, 52]);
+      const y = 190 + i * 54, sel = i === r.row, dim = (i === 2 && !team) || (i === 1 && team);
+      if (sel) { ctx.fillStyle = 'rgba(255,210,60,.16)'; ctx.fillRect(220, y - 24, 840, 48); }
+      if (i === 6) bigText('START  ▶', sel ? 40 : 34, y, sel ? '#ffd23c' : '#fff', '#140f19');
+      else { smallText(k, 250, y, 24, dim ? '#777' : sel ? '#ffd23c' : '#fff', 'left'); smallText(v, 1030, y, i === 4 ? 18 : 24, i === 4 || dim ? '#c9b8d6' : '#ffd23c', 'right'); }
+      this.rowRects.push([220, y - 24, 840, 48]);
     });
-    const n = Math.max(r.count, humans.length);
     const who = Array.from({ length: n }, (_, i) => humans[i] ? { kb1: r.p2 ? 'P1 (A D W S · Z X C V)' : 'P1 (keyboard)', kb2: 'P2 (← → ↑ ↓ · J K L ;)' }[humans[i]] || `GAMEPAD ${+humans[i].slice(3) + 1}` : 'CPU');
-    smallText(who.map((w, i) => `${i + 1}: ${w}`).join('     '), W / 2, 570, 18, '#c9b8d6');
+    if (team) {
+      for (const t of [0, 1]) {
+        const mem = who.map((w, i) => [w, i]).filter(([, i]) => teamOf(i, r.together) === t).map(([w]) => w.replace(/ \(.*\)/, ''));
+        smallText(`TEAM ${TEAM_NAMES[t]}:  ${mem.join('  +  ')}`, t === 0 ? W / 2 - 30 : W / 2 + 30, 586, 20, TEAM_COL2[t], t === 0 ? 'right' : 'left');
+      }
+      smallText('VS', W / 2, 586, 18, '#fff');
+    } else smallText(who.map((w, i) => `${i + 1}: ${w}`).join('     '), W / 2, 586, 18, '#c9b8d6');
     smallText('↑ ↓ choose · ← → change · ENTER select · ESC back', W / 2, 680, 18, '#ddd');
   },
 
   drawRumbleSelect() {
-    const s = this.rumble.sel, n = s.c.length, COLS = ['#2d78f0', '#e63737', '#3ccf5a', '#f5c518'];
+    const s = this.rumble.sel, n = s.c.length, tm = this.rumble.mode !== 'ffa';
+    const COLS = tm ? s.c.map((_, i) => { const t = teamOf(i, this.rumble.together), k = s.c.slice(0, i).filter((__, j) => teamOf(j, this.rumble.together) === t).length; return k ? TEAM_COL2[t] : TEAM_COL[t]; })
+      : ['#2d78f0', '#e63737', '#3ccf5a', '#f5c518'];
     ctx.fillStyle = 'rgba(10,6,16,.55)'; ctx.fillRect(0, 0, W, H);
-    bigText('ROYAL RUMBLE — CHOOSE FIGHTERS', 46, 50, '#ffd23c', '#140f19');
+    bigText(`${this.rumble.mode === 'tag' ? 'TAG TEAM' : tm ? 'TEAM BATTLE' : 'ROYAL RUMBLE'} — CHOOSE FIGHTERS`, 46, 50, '#ffd23c', '#140f19');
     ROSTER.forEach((c, i) => {
       const [x, y, w, h] = this.cardRect(i);
       ctx.fillStyle = 'rgba(14,9,22,.85)'; ctx.fillRect(x, y, w, h);
@@ -2753,7 +2804,7 @@ const game = {
       panel(x, y, pw, 300, COLS[i]);
       const rolling = s.ctrl[i] === 'cpu' && !s.lock[i];
       drawPreview(c, dupe, x + pw / 2, y + 200, 0.75, 1, this.t + i, s.lock[i] ? 'victory' : 'stance', { alpha: rolling ? 0.5 : 1 });
-      smallText(label(s.ctrl[i]), x + 14, y + 22, 18, COLS[i], 'left');
+      smallText(label(s.ctrl[i]) + (tm ? `  ·  TEAM ${TEAM_NAMES[teamOf(i, this.rumble.together)]}` : ''), x + 14, y + 22, 18, COLS[i], 'left');
       smallText(c.name, x + pw / 2, y + 232, 28, dupe ? c.alt[0] : c.color);
       smallText(c.spName, x + pw / 2, y + 262, 15, '#ffd23c');
       if (s.lock[i]) smallText('READY!', x + pw - 12, y + 22, 18, '#7dff8a', 'right');
@@ -2875,6 +2926,7 @@ const game = {
   },
 
   startRound() {
+    if (this.teamMode) return this.startTeamRound();
     const n = this.fighters.length, xs = { 2: [380, 900], 3: [260, 640, 1020], 4: [190, 480, 800, 1090] }[n];
     // rumble: random spots in round 1, then everyone shifts one spot so nobody is stuck in the middle
     if (n > 2) {
@@ -2883,7 +2935,30 @@ const game = {
     }
     const spot = i => xs[n > 2 ? this.spawnOrder[i] : i];
     this.fighters.forEach((f, i) => f.reset(spot(i), spot(i) < W / 2 ? 1 : -1));
-    this.phase = 'intro'; this.phaseT = 0; this.timer = this.fighters.length > 2 ? 90 : 60;
+    this.roundCommon();
+  },
+
+  // team modes: each team on its own side (swapping sides every round in Team Battle)
+  startTeamRound() {
+    const L = this.live();
+    if (this.teamMode === 'tag') {
+      for (const f of L) {
+        const keep = f.keepHp, meter = f.meter;
+        f.reset(f.team === 0 ? 380 : 900, f.team === 0 ? 1 : -1);
+        if (keep != null) { f.hp = f.trail = Math.min(100, keep + 20); f.meter = meter; f.keepHp = null; }   // the winner stays on, catching a breath
+      }
+    } else {
+      const leftTeam = (this.round - 1) % 2;
+      for (const t of [0, 1]) {
+        const mine = L.filter(f => f.team === t).sort(() => Math.random() - 0.5), left = t === leftTeam;
+        mine.forEach((f, k) => { const x = left ? [190, 470][k] : [1090, 810][k]; f.reset(x, left ? 1 : -1); });
+      }
+    }
+    this.roundCommon();
+  },
+
+  roundCommon() {
+    this.phase = 'intro'; this.phaseT = 0; this.timer = this.live().length > 2 ? 90 : 60;
     this.effects = []; this.parts = []; this.pops = []; this.projs = [];
     this.slow = 0; this.paused = false; this.perfect = false; this.superT = 0; this.freeze = 0; this.buffer.clear();
     this.callouts = [];
@@ -2894,8 +2969,16 @@ const game = {
 
   onKO(loser, winner) {
     if (this.phase !== 'fight') return;
-    const alive = this.fighters.filter(f => f.hp > 0);
-    if (alive.length > 1) {                       // rumble: knocked out, but the round goes on
+    const alive = this.live().filter(f => f.hp > 0);
+    if (this.teamMode === 'team') {
+      const teams = new Set(alive.map(f => f.team));
+      if (teams.size > 1) {                       // a partner is still up: crouch beside them to revive
+        this.callout(loser, loser.revived ? 'OUT' : 'DOWN');
+        sfx.ko(); this.slow = 0.5; this.shake(10);
+        return;
+      }
+      winner = alive[0] || winner;
+    } else if (alive.length > 1) {                // rumble: knocked out, but the round goes on
       this.callout(loser, 'ELIMINATED');
       sfx.ko(); this.slow = 0.5; this.shake(10);
       return;
@@ -2909,6 +2992,13 @@ const game = {
   },
 
   endRound() {
+    if (this.teamMode === 'tag') return this.endBout();
+    if (this.teamMode === 'team') {
+      if (this.koWinner) { this.teamWins[this.koWinner.team]++; this.fighters.forEach(f => { f.wins = this.teamWins[f.team]; }); }
+      const t = this.teamWins.findIndex(w => w >= this.roundsToWin);
+      if (t >= 0) return this.finishTeams(t);
+      this.round++; return this.startRound();
+    }
     if (this.koWinner) this.koWinner.wins++;
     const champ = this.fighters.find(f => f.wins >= this.roundsToWin);
     if (champ) {
@@ -2923,13 +3013,69 @@ const game = {
     }
   },
 
+  // tag team: the loser is out, their partner steps in, the winner stays on
+  endBout() {
+    const w = this.koWinner, L = this.live();
+    if (!w) { this.round++; return this.startRound(); }          // a drawn bout is fought again
+    const loser = L.find(f => f !== w);
+    w.wins++;
+    if (loser) { loser.out = true; loser.elim = true; }
+    const next = loser && this.tagQ[loser.team].map(i => this.fighters[i]).find(f => !f.elim);
+    if (!next) return this.finishTeams(w.team);
+    next.out = false; w.keepHp = w.hp;
+    this.round++; this.startRound();
+    this.callout(next, 'TAG IN');
+  },
+
+  finishTeams(t) {
+    this.phase = 'over'; this.phaseT = 0; this.champTeam = t;
+    const mates = this.fighters.filter(f => f.team === t);
+    this.champ = mates.find(f => !f.out && f.hp > 0) || mates.find(f => !f.out) || mates[0];
+    for (const f of this.live()) if (f.team === t && f.hp > 0 && (f.canAct || f.state === 'win')) f.state = 'win';
+    music.play(null); music.duck(false);
+    const hum = this.fighters.filter(f => this.isHumanHere(f));
+    music.jingle(!hum.length || hum.some(f => f.team === t));
+  },
+
+  // Team Battle: crouch next to a knocked-out partner for 1.5 s to bring them back (once per round)
+  updateRevive(F, dt) {
+    for (const d of F) {
+      if (d.hp > 0 || d.revived || d.air > 0) { d.revT = 0; continue; }
+      const helper = F.find(h => h !== d && h.team === d.team && h.hp > 0 && h.state === 'crouch' && Math.abs(h.x - d.x) < 95);
+      d.revT = helper ? d.revT + dt : Math.max(0, d.revT - dt * 2);
+      if (d.revT >= 1.5) {
+        Object.assign(d, { hp: 35, trail: 35, state: 'getup', timer: 0.35, inv: 1.2, revived: true, revT: 0, vx: 0 });
+        this.callout(d, 'REVIVED!'); sfx.select(); this.effect('breakout', [d.x, GROUND - 60]);
+        this.sparks([d.x, GROUND - 60], 14, TEAM_COL2[d.team], 1); this.sparks([d.x, GROUND - 60], 14, TEAM_COL2[d.team], -1);
+      }
+    }
+  },
+
+  // CPU partners go and revive a fallen teammate when no foe is close
+  cpuRevive(f) {
+    const L = this.live();
+    const ally = L.find(a => a !== f && a.team === f.team && a.hp <= 0 && !a.revived && a.air <= 0);
+    if (!ally || f.hp <= 0) return null;
+    const foeNear = L.some(o => isFoe(f, o) && o.hp > 0 && Math.abs(o.x - f.x) < 230);
+    if (foeNear) return null;
+    const dx = ally.x - f.x;
+    if (Math.abs(dx) > 60) return { ...NO_INPUT, left: dx < 0, right: dx > 0 };
+    return { ...NO_INPUT, down: true };
+  },
+
+  specialKeyOf(f) {
+    const c = this.ctrl[f.slot];
+    if (!c || c.type !== 'kb') return null;
+    return keyLabel((c.scheme === SCHEMES.p2 ? BIND.p2 : BIND.p1).special);
+  },
+
   isHumanHere(f) { const c = this.ctrl[f.slot]; return !!c && (c.type === 'kb' || c.type === 'pad'); },
 
   // who a fighter faces / fights: rumble CPUs keep a chosen focus, everyone else the nearest
   targetOf(f) {
-    if (this.fighters.length > 2 && this.ctrl[f.slot] && this.ctrl[f.slot].type === 'cpu') {
+    if (this.live().length > 2 && this.ctrl[f.slot] && this.ctrl[f.slot].type === 'cpu') {
       const o = f.focus;
-      if (o && o.hp > 0 && this.fighters.includes(o) && this.t < f.focusT) return o;
+      if (o && o.hp > 0 && !o.out && isFoe(f, o) && this.t < f.focusT) return o;
       f.focus = this.pickFocus(f); f.focusT = this.t + 1.4 + Math.random() * 1.4;
       return f.focus;
     }
@@ -2939,11 +3085,11 @@ const game = {
   // rumble CPU target: avoid piling onto someone already under attack,
   // chase the leader, and pay back whoever just hit you
   pickFocus(f) {
-    const live = this.fighters.filter(o => o !== f && o.hp > 0);
+    const live = this.live().filter(o => isFoe(f, o) && o.hp > 0);
     if (!live.length) return this.nearestOf(f);
     let best = null, bs = Infinity;
     for (const o of live) {
-      const gang = this.fighters.filter(g => g !== f && g !== o && g.hp > 0
+      const gang = this.live().filter(g => g !== f && g !== o && g.hp > 0 && isFoe(g, o)
         && (this.ctrl[g.slot] && this.ctrl[g.slot].type === 'cpu' ? g.focus === o : this.nearestOf(g) === o)).length;
       const revenge = f.lastAtt === o && this.t - f.lastAttT < 2.5 ? 260 : 0;
       const score = Math.abs(o.x - f.x) + gang * 420 - o.hp * 2.2 - revenge + Math.random() * 90;
@@ -2954,10 +3100,10 @@ const game = {
 
   // hit from both sides by two different fighters within half a second -> free escape burst
   checkBreakout(d) {
-    if (this.fighters.length < 3 || d.hp <= 0 || !d.hitSide || this.phase !== 'fight') return;
+    if (this.live().length < 3 || d.hp <= 0 || !d.hitSide || this.phase !== 'fight') return;
     const L = d.hitSide[-1], R = d.hitSide[1];
     if (!L || !R || L.att === R.att || Math.abs(L.t - R.t) > 0.55 || this.t - d.breakT < 5) return;
-    if (this.fighters.filter(o => o.hp > 0).length < 3) return;
+    if (this.live().filter(o => o.hp > 0).length < 3) return;
     d.breakT = this.t; d.hitSide = { '-1': null, '1': null };
     if (d.state === 'hurt') Object.assign(d, { state: 'idle', stun: 0, vx: 0 });
     d.inv = 1.1; d.combo = 0; d.meter = Math.min(100, d.meter + 15);
@@ -2965,8 +3111,8 @@ const game = {
     this.effect('breakout', c); this.shake(12); this.flash = Math.max(this.flash, 0.3); this.hitstop(0.1);
     sfx.shatter(); sfx.block();
     this.callout(d, 'BREAKOUT!');
-    for (const o of this.fighters) {
-      if (o === d || o.hp <= 0 || o.inv > 0 || Math.abs(o.x - d.x) > 300) continue;
+    for (const o of this.live()) {
+      if (!isFoe(d, o) || o.hp <= 0 || o.inv > 0 || Math.abs(o.x - d.x) > 300) continue;
       const dir = Math.sign(o.x - d.x) || (o.slot < d.slot ? -1 : 1);
       o.vx = dir * 950;
       if (o.grounded && o.state !== 'down' && o.state !== 'special') Object.assign(o, { state: 'hurt', stun: 0.45, action: null });
@@ -2978,19 +3124,22 @@ const game = {
   // the nearest fighter still standing (falls back to anyone else)
   nearestOf(f) {
     let best = null, bd = Infinity;
-    for (const o of this.fighters) {
+    for (const o of this.live()) {
       if (o === f) continue;
-      const d = Math.abs(o.x - f.x) + (o.hp <= 0 ? 1e6 : 0);
+      const d = Math.abs(o.x - f.x) + (o.hp <= 0 ? 1e6 : 0) + (isFoe(f, o) ? 0 : 2e6);
       if (d < bd) { bd = d; best = o; }
     }
-    return best;
+    return best || this.fighters.find(o => o !== f);
   },
 
   inputFor(f, dt) {
     const c = this.ctrl[f.slot];
     if (!c) return NO_INPUT;
     if (c.type === 'kb') return readInput(c.scheme);
-    if (c.type === 'cpu') return c.ai.get(f, this.targetOf(f), dt);
+    if (c.type === 'cpu') {
+      if (this.teamMode === 'team') { const r = this.cpuRevive(f); if (r) return r; }
+      return c.ai.get(f, this.targetOf(f), dt);
+    }
     if (c.type === 'pad') return readPad(c.index);
     if (c.type === 'net') return net.inputFor(c, f);
     return NO_INPUT;
@@ -3232,7 +3381,7 @@ const game = {
     this.buffer.clear();
 
     this.phaseT += dt;
-    const F = this.fighters;
+    const F = this.live();
     const inputs = F.map(f => this.phase === 'fight' ? this.inputFor(f, dt) : NO_INPUT);
     if (this.phase === 'fight') {
       const before = Math.ceil(this.timer);
@@ -3242,6 +3391,11 @@ const game = {
         this.timer = 0; this.phase = 'ko'; this.phaseT = 0; this.koText = 'TIME!';
         const ranked = F.filter(f => f.hp > 0).sort((a, b) => b.hp - a.hp);
         this.koWinner = ranked.length && (ranked.length === 1 || ranked[0].hp > ranked[1].hp) ? ranked[0] : null;
+        if (this.teamMode === 'team') {                 // time out: the team with more health left wins
+          const sum = t => F.filter(f => f.team === t && f.hp > 0).reduce((a, f) => a + f.hp, 0);
+          const a = sum(0), b = sum(1);
+          this.koWinner = a === b ? null : ranked.find(f => f.team === (a > b ? 0 : 1)) || null;
+        }
         sfx.bell();
       }
     } else if (this.phase === 'intro') {
@@ -3254,12 +3408,13 @@ const game = {
 
     F.forEach((f, i) => f.update(dt, inputs[i], this.targetOf(f)));
     for (const a of F) for (const d of F) if (a !== d) tryHit(a, d);
+    if (this.teamMode === 'team' && this.phase === 'fight') this.updateRevive(F, dt);
     this.updateProjs(dt);
 
     // keep fighters from overlapping
     for (let i = 0; i < F.length; i++) for (let j = i + 1; j < F.length; j++) {
       const a = F[i], b = F[j];
-      if (a.downed || b.downed || a.alpha < 1 || b.alpha < 1) continue;
+      if (a.downed || b.downed || a.alpha < 1 || b.alpha < 1 || !isFoe(a, b)) continue;   // partners pass through each other
       const dx = b.x - a.x, min = 36 * (a.sc + b.sc);
       if (Math.abs(dx) < min && Math.abs(a.air - b.air) < 80) {
         const push = (min - Math.abs(dx)) / 2 * (Math.sign(dx) || (i % 2 ? 1 : -1));
@@ -3579,9 +3734,19 @@ const game = {
 
     // shadows
     ctx.fillStyle = st.shadow;
-    for (const f of this.fighters) {
+    const LIVE = this.live();
+    for (const f of LIVE) {
       const s = f.skel, x = (s.hip[0] + s.fs[0] + s.bs[0]) / 3, w = Math.max(18, 46 * f.sc - f.air * 0.12);
       ctx.globalAlpha = f.alpha; ctx.beginPath(); ctx.ellipse(x, GROUND, w, 5, 0, 0, Math.PI * 2); ctx.fill();
+    }
+    if (this.teamMode === 'team') {                 // team rings under everyone so allies are easy to spot
+      ctx.lineWidth = 3;
+      for (const f of LIVE) {
+        if (f.hp <= 0 && f.revived) continue;
+        const x = f.skel.hip[0];
+        ctx.globalAlpha = 0.85 * f.alpha; ctx.strokeStyle = TEAM_COL[f.team];
+        ctx.beginPath(); ctx.ellipse(x, GROUND + 2, 40 * f.sc, 9, 0, 0, Math.PI * 2); ctx.stroke();
+      }
     }
     ctx.globalAlpha = 1;
     // dust
@@ -3597,7 +3762,7 @@ const game = {
     // projectiles (shockwaves under the fighters)
     for (const p of this.projs.filter(p => p.kind === 'wave' || p.kind === 'twister')) this.drawProj(p);
     // motion trails then fighters (the one attacking on top)
-    const order = [...this.fighters].sort((a, b) => (a.hp > 0) - (b.hp > 0) || a.attacking - b.attacking);
+    const order = [...LIVE].sort((a, b) => (a.hp > 0) - (b.hp > 0) || a.attacking - b.attacking);
     for (const f of order) {
       if (!(f.attacking || ['jump', 'down', 'hurt'].includes(f.state)) || f.frozen > 0) continue;
       [[2, 0.28], [4, 0.16], [6, 0.08]].forEach(([i, al]) => {
@@ -3652,11 +3817,21 @@ const game = {
       smallText(c.text.endsWith('!') ? c.text : c.text + '!', h[0], h[1] - 70 - c.t * 20, 30, '#ff9ce6', 'center', al * Math.max(0.4, c.f.alpha));
     }
 
+    if (this.teamMode === 'team') for (const f of this.live()) {
+      if (f.revT <= 0) continue;
+      const h = f.skel.hip, u = Math.min(1, f.revT / 1.5);
+      ctx.lineWidth = 7; ctx.strokeStyle = 'rgba(20,15,25,.7)';
+      ctx.beginPath(); ctx.arc(h[0], h[1] - 50, 26, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = TEAM_COL2[f.team];
+      ctx.beginPath(); ctx.arc(h[0], h[1] - 50, 26, -Math.PI / 2, -Math.PI / 2 + u * Math.PI * 2); ctx.stroke();
+      smallText('REVIVING', h[0], h[1] - 94, 15, '#fff');
+    }
     this.drawHUD();
 
     // combo counters
     for (const p of this.pops) {
-      const crowd = this.fighters.length > 2, x = crowd ? clamp(p.f.x, 130, W - 130) : p.f === p1 ? 170 : W - 170, y = crowd ? 250 : 172;
+      const crowd = this.live().length > 2, leftSide = this.teamMode === 'tag' ? p.f.team === 0 : p.f === p1;
+      const x = crowd ? clamp(p.f.x, 130, W - 130) : leftSide ? 170 : W - 170, y = crowd ? 250 : 172;
       const s = 1 + 0.4 * Math.max(0, 1 - p.t / 0.12), al = Math.min(1, (1.1 - p.t) / 0.3);
       bigText(`${p.n} HITS`, 50 * s, y, '#ffd23c', '#7a1414', al, x);
       bigText('COMBO!', 26 * s, y + 38, '#fff', '#140f19', al, x);
@@ -3667,9 +3842,12 @@ const game = {
     const pt = this.phaseT;
     if (this.phase === 'intro') {
       if (pt < 1.1) {
-        const title = this.mode !== 'story' ? `ROUND ${this.round}` : p2.boss ? 'FINAL BATTLE' : `CHAPTER ${this.story.chapter + 1}`;
-        bigText(title, 110 * Math.min(1, 0.5 + pt * 2), 270, p2.boss ? '#ff9ce6' : '#fff', '#1e1432', Math.min(1, pt * 4, (1.1 - pt) * 5));
-        if (this.round === 1) smallText(`${this.fighters.map(f => f.char.name).join('  VS  ')}   ·   ${st.name}`, W / 2, 350, 26, '#ffd23c', 'center', Math.min(1, pt * 4, (1.1 - pt) * 5));
+        const title = this.teamMode === 'tag' ? `BOUT ${this.round}` : this.mode !== 'story' ? `ROUND ${this.round}` : p2.boss ? 'FINAL BATTLE' : `CHAPTER ${this.story.chapter + 1}`;
+        const boss = this.mode === 'story' && p2.boss, fade = Math.min(1, pt * 4, (1.1 - pt) * 5);
+        bigText(title, 110 * Math.min(1, 0.5 + pt * 2), 270, boss ? '#ff9ce6' : '#fff', '#1e1432', fade);
+        const names = t => this.live().filter(f => f.team === t).map(f => f.char.name).join(' & ');
+        if (this.teamMode) smallText(`${names(0)}   VS   ${names(1)}${this.round === 1 ? `   ·   ${st.name}` : ''}`, W / 2, 350, 26, '#ffd23c', 'center', fade);
+        else if (this.round === 1) smallText(`${this.fighters.map(f => f.char.name).join('  VS  ')}   ·   ${st.name}`, W / 2, 350, 26, '#ffd23c', 'center', fade);
       } else bigText('FIGHT!', 110 * (1.5 - 0.4 * Math.min(1, (pt - 1.1) * 6)), 270, '#ffdc3c', '#961414');
     } else if (this.phase === 'fight' && pt < 0.4) {
       bigText('FIGHT!', 110, 270, '#ffdc3c', '#961414', 1 - pt / 0.4);
@@ -3679,7 +3857,9 @@ const game = {
       if (this.perfect && pt > 0.9) bigText('PERFECT!', 70 * (1 + 0.3 * Math.max(0, 1 - (pt - 0.9) / 0.15)), 350, '#ffffff', '#c27a00', (pt - 0.9) * 4);
       if (pt > 1.2 && this.mode !== 'story') {
         const w = this.koWinner;
-        bigText(w ? `${w.char.name} TAKES ROUND ${this.round}` : 'DRAW', 44, this.perfect ? 430 : 360, '#fff', '#140f19', (pt - 1.2) * 3);
+        const txt = !w ? 'DRAW' : this.teamMode === 'tag' ? `${w.char.name} WINS THE BOUT`
+          : this.teamMode === 'team' ? `TEAM ${TEAM_NAMES[w.team]} TAKES ROUND ${this.round}` : `${w.char.name} TAKES ROUND ${this.round}`;
+        bigText(txt, 44, this.perfect ? 430 : 360, '#fff', '#140f19', (pt - 1.2) * 3);
       }
     } else if (this.phase === 'over' && this.mode === 'story') {
       if (this.champ === p1) {
@@ -3693,9 +3873,18 @@ const game = {
       }
     } else if (this.phase === 'over') {
       const champ = this.champ, humans = this.fighters.filter(f => this.isHumanHere(f));
-      const msg = net.active ? (champ.slot === net.mySlot ? 'YOU WIN!' : `${champ.char.name} WINS!`)
-        : this.twoP || humans.length !== 1 ? `${champ.char.name}${this.mode === 'rumble' ? ` (${champ.tag})` : ''} WINS!` : champ === humans[0] ? 'YOU WIN!' : 'YOU LOSE';
-      bigText(msg, msg.length > 14 ? 84 : 120, 250, '#ffffff', champ.look.dark, pt * 3);
+      let msg;
+      if (this.teamMode && this.champTeam >= 0) {
+        const t = this.champTeam, me = net.active ? this.fighters[net.mySlot] : null;
+        const hTeams = new Set(humans.map(f => f.team));
+        msg = me ? (me.team === t ? 'YOUR TEAM WINS!' : 'YOUR TEAM LOSES')
+          : !net.active && hTeams.size === 1 ? ([...hTeams][0] === t ? 'YOUR TEAM WINS!' : 'YOUR TEAM LOSES') : `TEAM ${TEAM_NAMES[t]} WINS!`;
+        bigText(msg, msg.length > 14 ? 84 : 120, 250, '#ffffff', TEAM_COL[t], pt * 3);
+      } else {
+        msg = net.active ? (champ.slot === net.mySlot ? 'YOU WIN!' : `${champ.char.name} WINS!`)
+          : this.twoP || humans.length !== 1 ? `${champ.char.name}${this.mode === 'rumble' ? ` (${champ.tag})` : ''} WINS!` : champ === humans[0] ? 'YOU WIN!' : 'YOU LOSE';
+        bigText(msg, msg.length > 14 ? 84 : 120, 250, '#ffffff', champ.look.dark, pt * 3);
+      }
       if (net.active) { if (pt > 1) smallText(net.role === 'host' ? 'ENTER: REMATCH   ·   ESC: BACK TO LOBBY' : 'WAITING FOR THE HOST…', W / 2, 350, 28, '#ffd23c', 'center', 0.6 + 0.4 * Math.sin(this.t * 4)); }
       else if (pt > 1) smallText(isTouch && !this.twoP ? 'P: REMATCH  ·  K: NEW FIGHTERS  ·  B: MENU' : 'ENTER: REMATCH   ·   S: NEW FIGHTERS   ·   ESC: MENU', W / 2, 350, 28, '#ffd23c', 'center', 0.6 + 0.4 * Math.sin(this.t * 4));
     }
@@ -3884,6 +4073,7 @@ const game = {
   },
 
   drawHUD() {
+    if (this.teamMode === 'tag') return this.drawTagHUD();
     if (this.fighters.length > 2) return this.drawCrowdHUD();
     const bw = 480, bh = 24, y = 30;
     [[this.p1, 40, false, 'V'], [this.p2, W - 40 - bw, true, ';']].forEach(([f, x0, right, key]) => {
@@ -3915,15 +4105,61 @@ const game = {
     bigText(String(Math.ceil(this.timer)), 40, 46, this.timer < 10 ? '#ff5a50' : '#fff', '#140f19');
   },
 
-  // Rumble HUD: one compact panel per fighter, timer on top
+  // Tag Team HUD: the two fighters on stage get big bars; their partners wait underneath
+  drawTagHUD() {
+    const bw = 480, bh = 24, y = 30, L = this.live();
+    [0, 1].forEach(t => {
+      const f = L.find(x => x.team === t), right = t === 1, x0 = right ? W - 40 - bw : 40;
+      const me = f && net.active && f.slot === net.mySlot;
+      smallText(`TEAM ${TEAM_NAMES[t]}`, right ? x0 + bw : x0, y - 14, 16, TEAM_COL2[t], right ? 'right' : 'left');
+      ctx.fillStyle = TEAM_COL[t]; ctx.fillRect(x0 - 5, y - 5, bw + 10, bh + 10);
+      ctx.fillStyle = '#140f19'; ctx.fillRect(x0 - 2, y - 2, bw + 4, bh + 4);
+      ctx.fillStyle = '#463c46'; ctx.fillRect(x0, y, bw, bh);
+      if (!f) return;
+      for (const [v, col] of [[f.trail, '#ffe696'], [f.hp, f.look.color]]) {
+        const w = bw * Math.max(0, v) / 100;
+        ctx.fillStyle = col; ctx.fillRect(right ? x0 + bw - w : x0, y, w, bh);
+      }
+      smallText(`${f.tag}${me ? ' (YOU)' : ''} · ${f.char.name}`, right ? x0 + bw : x0, y + bh + 18, 22, '#fff', right ? 'right' : 'left');
+      // the team, in fighting order: on stage / waiting / out
+      const q = (this.tagQ && this.tagQ[t]) || this.fighters.filter(m => m.team === t).map(m => m.slot);
+      q.forEach((slot, k) => {
+        const m = this.fighters[slot]; if (!m) return;
+        const cx = right ? x0 + bw - 210 - k * 120 : x0 + 210 + k * 120, cy = y + bh + 18;
+        const st = m.elim ? 'OUT' : !m.out ? 'FIGHTING' : 'NEXT';
+        ctx.fillStyle = 'rgba(14,9,22,.85)'; ctx.fillRect(cx - 56, cy - 15, 112, 32);
+        ctx.strokeStyle = m.elim ? '#5a4a5a' : !m.out ? '#ffd23c' : TEAM_COL[t]; ctx.lineWidth = 2; ctx.strokeRect(cx - 56, cy - 15, 112, 32);
+        smallText(m.char.name, cx, cy - 4, 14, m.elim ? '#777' : m.look.color);
+        smallText(st, cx, cy + 9, 10, m.elim ? '#ff5a50' : !m.out ? '#ffd23c' : '#c9b8d6');
+      });
+      // special meter
+      const mw = 240, my = y + bh + 52, full = f.meter >= 100, mx = right ? x0 + bw - mw : x0;
+      ctx.fillStyle = '#140f19'; ctx.fillRect(mx - 2, my - 2, mw + 4, 14);
+      const mfill = mw * f.meter / 100;
+      ctx.fillStyle = full ? (Math.floor(this.t * 8) % 2 ? '#fff' : '#ffd23c') : '#c99a1a';
+      ctx.fillRect(right ? mx + mw - mfill : mx, my, mfill, 10);
+      const key = full && !net.active ? this.specialKeyOf(f) : null;
+      smallText(full ? (key ? `SPECIAL READY  [${key}]` : 'SPECIAL READY') : 'SPECIAL', right ? mx - 10 : mx + mw + 10, my + 5, 15, full ? '#ffd23c' : '#c9b8d6', right ? 'right' : 'left');
+    });
+    ctx.fillStyle = '#140f19'; ctx.fillRect(W / 2 - 38, 18, 76, 52);
+    bigText(String(Math.ceil(this.timer)), 40, 46, this.timer < 10 ? '#ff5a50' : '#fff', '#140f19');
+  },
+
+  // Rumble HUD: one compact panel per fighter, timer on top (grouped by team in Team Battle)
   drawCrowdHUD() {
-    const F = this.fighters, n = F.length, gap = 16, pw = (W - 60 - gap * (n - 1)) / n, y = 66;
+    const F = this.teamMode === 'team' ? [...this.fighters].sort((a, b) => a.team - b.team || a.slot - b.slot) : this.fighters;
+    const n = F.length, gap = 16, pw = (W - 60 - gap * (n - 1)) / n, y = 66;
     ctx.fillStyle = '#140f19'; ctx.fillRect(W / 2 - 36, 6, 72, 48);
     bigText(String(Math.ceil(this.timer)), 36, 31, this.timer < 10 ? '#ff5a50' : '#fff', '#140f19');
+    if (this.teamMode === 'team') {
+      smallText(`TEAM ${TEAM_NAMES[0]}  ${'●'.repeat(this.teamWins[0])}${'○'.repeat(Math.max(0, this.roundsToWin - this.teamWins[0]))}`, 30, 30, 20, TEAM_COL2[0], 'left');
+      smallText(`${'○'.repeat(Math.max(0, this.roundsToWin - this.teamWins[1]))}${'●'.repeat(this.teamWins[1])}  TEAM ${TEAM_NAMES[1]}`, W - 30, 30, 20, TEAM_COL2[1], 'right');
+    }
     F.forEach((f, i) => {
-      const x = 30 + i * (pw + gap), out = f.hp <= 0, me = net.active && f.slot === net.mySlot;
+      const x = 30 + i * (pw + gap), out = f.hp <= 0, me = net.active && f.slot === net.mySlot, team = this.teamMode === 'team';
       ctx.globalAlpha = out ? 0.45 : 1;
       ctx.fillStyle = 'rgba(14,9,22,.75)'; ctx.fillRect(x - 4, y - 6, pw + 8, 64);
+      if (team) { ctx.fillStyle = TEAM_COL[f.team]; ctx.fillRect(x - 4, y - 10, pw + 8, 5); }
       if (me) { ctx.strokeStyle = '#ffd23c'; ctx.lineWidth = 2; ctx.strokeRect(x - 4, y - 6, pw + 8, 64); }
       smallText(`${f.tag}${me ? ' (YOU)' : ''} · ${f.char.name}`, x, y + 6, 17, out ? '#aaa' : '#fff', 'left');
       for (let k = 0; k < this.roundsToWin; k++) {
@@ -3937,10 +4173,10 @@ const game = {
       ctx.fillStyle = '#140f19'; ctx.fillRect(x, y + 40, pw, 8);
       ctx.fillStyle = full ? (Math.floor(this.t * 8) % 2 ? '#fff' : '#ffd23c') : '#c99a1a';
       ctx.fillRect(x, y + 40, pw * f.meter / 100, 8);
-      if (out) smallText('OUT', x + pw / 2, y + 26, 20, '#ff5a50');
+      if (out) smallText(team && !f.revived ? 'DOWN' : 'OUT', x + pw / 2, y + 26, 20, '#ff5a50');
       ctx.globalAlpha = 1;
       // name tag above each fighter so you can tell who is who
-      if (!out && f.alpha > 0.3) smallText(f.tag + (me ? ' ★' : ''), f.skel.head[0], f.skel.head[1] - 38 * f.sc, 14, f.look.color, 'center', 0.85);
+      if (!out && f.alpha > 0.3) smallText(f.tag + (me ? ' ★' : ''), f.skel.head[0], f.skel.head[1] - 38 * f.sc, 14, team ? TEAM_COL2[f.team] : f.look.color, 'center', 0.85);
     });
   },
 };
