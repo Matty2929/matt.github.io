@@ -3607,7 +3607,7 @@ const game = {
   },
 
   // wrestling tag, every frame of a fight: tags, the corner partner healing, knocked-out fighters leaving
-  updateWrestle(F, dt) {
+  updateWrestle(F, dt, inputs) {
     for (const f of this.fighters) {
       if (f.leaving) {                            // the knocked-out fighter rolls out of the ring
         f.alpha = Math.max(0, f.alpha - dt * 1.4);
@@ -3625,12 +3625,12 @@ const game = {
         }
       }
     }
-    for (const a of F) {
+    F.forEach((a, i) => {
       const mate = !a.leaving && a.hp > 0 && this.cornerMate(a);
-      const ok = mate && a.grounded && inCorner(a) && a.state === 'crouch';
+      const ok = mate && a.grounded && inCorner(a) && (a.state === 'crouch' || (a.canAct && inputs && inputs[i] && inputs[i].down));
       a.tagT = ok ? (a.tagT || 0) + dt : 0;
       if (a.tagT >= 0.3) this.tagIn(a, mate);
-    }
+    });
   },
 
   // CPU in wrestling tag: when hurt (or the partner is calling), run to the corner and crouch to tag
@@ -3638,10 +3638,18 @@ const game = {
     const mate = this.cornerMate(f);
     if (!mate || f.hp <= 0 || !f.canAct) return null;
     const called = this.t - (mate.callT || -9) < 1.5;
-    if (!f.wantTag && (called || (f.hp < 35 && mate.hp > f.hp + 30))) f.wantTag = true;
+    if (!f.wantTag && this.t > (f.tagCool || 0) && (called || (f.hp < 35 && mate.hp > f.hp + 30))) { f.wantTag = true; f.wantT = this.t; }
     if (!f.wantTag) return null;
-    if (this.live().some(o => isFoe(f, o) && o.hp > 0 && o.attacking && Math.abs(o.x - f.x) < 120) && Math.random() < 0.5) return null;
-    if (!inCorner(f) || Math.abs(f.x - CORNER_X[f.team]) > TAG_ZONE - 40) return { ...NO_INPUT, left: f.team === 0, right: f.team === 1 };
+    if (this.t - f.wantT > 7) { f.wantTag = false; f.tagCool = this.t + 5; return null; }   // couldn't get there: fight on for a while
+    const toCorner = f.team === 0 ? -1 : 1, run = { left: toCorner < 0, right: toCorner > 0 };
+    const foe = this.live().filter(o => isFoe(f, o) && o.hp > 0 && !o.leaving).sort((a, b) => Math.abs(a.x - f.x) - Math.abs(b.x - f.x))[0];
+    if (foe && Math.sign(foe.x - f.x) === toCorner && Math.abs(foe.x - f.x) < 230) {
+      // the foe is in the way: jump over them now and then, otherwise keep fighting
+      if (f.grounded && Math.random() < 0.05) return { ...NO_INPUT, ...run, upP: true };
+      return f.air > 0 ? { ...NO_INPUT, ...run } : null;
+    }
+    if (foe && foe.attacking && Math.abs(foe.x - f.x) < 120 && Math.random() < 0.5) return null;
+    if (!inCorner(f) || Math.abs(f.x - CORNER_X[f.team]) > TAG_ZONE - 40) return { ...NO_INPUT, ...run };
     return { ...NO_INPUT, down: true };
   },
 
@@ -3757,7 +3765,11 @@ const game = {
     if (c.type === 'kb') return readInput(c.scheme);
     if (c.type === 'cpu') {
       if (this.teamMode === 'team') { const r = this.cpuRevive(f); if (r) return r; }
-      if (this.teamMode === 'wrestle') { const r = this.cpuTag(f); if (r) return r; }
+      if (this.teamMode === 'wrestle') {
+        const r = this.cpuTag(f); if (r) return r;
+        const o = this.targetOf(f);              // the foe is running to tag out: chase them down
+        if (o && o.wantTag && f.canAct && Math.abs(o.x - f.x) > 110 && Math.random() < 0.8) return { ...NO_INPUT, left: o.x < f.x, right: o.x > f.x };
+      }
       return c.ai.get(f, this.targetOf(f), dt);
     }
     if (c.type === 'pad') return readPad(c.index);
@@ -4045,7 +4057,7 @@ const game = {
     F.forEach((f, i) => f.update(dt, inputs[i], this.targetOf(f)));
     for (const a of F) for (const d of F) if (a !== d) tryHit(a, d);
     if (this.teamMode === 'team' && this.phase === 'fight') this.updateRevive(F, dt);
-    if (this.teamMode === 'wrestle' && (this.phase === 'fight' || this.phase === 'ko')) this.updateWrestle(F, dt);
+    if (this.teamMode === 'wrestle' && (this.phase === 'fight' || this.phase === 'ko')) this.updateWrestle(F, dt, inputs);
     if (this.mode === 'training' && this.phase === 'fight') this.updateTraining(dt);
     this.updateProjs(dt);
 
