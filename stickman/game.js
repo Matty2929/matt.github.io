@@ -280,6 +280,21 @@ function initAudio() {
 }
 function setMuted(m) { muted = m; if (master) master.gain.setTargetAtTime(m ? 0 : 0.6, actx.currentTime, 0.02); }
 
+// Leaving the game (home button, other app, other tab, screen locked, page closed): silence everything
+// and pause a local fight; the sound comes back when the game is on screen again.
+function audioAway() {
+  if (actx && actx.state === 'running') actx.suspend();
+  held.clear();
+  if (typeof game !== 'undefined' && game.screen === 'fight' && !net.role && game.phase === 'fight' && !game.paused) {
+    game.paused = true; game.showGuide = false; music.duck(true);
+  }
+}
+function audioBack() { if (actx && actx.state === 'suspended' && !document.hidden) actx.resume(); }
+document.addEventListener('visibilitychange', () => document.hidden ? audioAway() : audioBack());
+addEventListener('pagehide', audioAway);
+addEventListener('pageshow', audioBack);
+addEventListener('freeze', audioAway);
+
 // One oscillator note. o = {freq, t, dur, peak, type, freq2, cutoff, attack, dest}
 function voice(o) {
   if (!actx) return;
