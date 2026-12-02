@@ -1746,7 +1746,10 @@ const JOINT_OF = { ff: 'fe', bf: 'be', fs: 'fk', bs: 'bk' };
 const isFoe = (a, d) => !!a && !!d && a !== d && !(a.team !== undefined && a.team === d.team);
 const TEAM_NAMES = ['BLUE', 'RED'], TEAM_COL = ['#2d78f0', '#e63737'], TEAM_COL2 = ['#7fb8ff', '#ff9a8a'];
 const teamOf = (i, together) => together ? (i < 2 ? 0 : 1) : i % 2;
-const TEAM_MODES = { ffa: 'FREE-FOR-ALL', tag: 'TAG TEAM 2 VS 2', team: 'TEAM BATTLE 2 VS 2' };
+const TEAM_MODES = { ffa: 'FREE-FOR-ALL', tag: 'TAG TEAM 2 VS 2', team: 'TEAM BATTLE 2 VS 2', wrestle: 'WRESTLING TAG 2 VS 2' };
+// wrestling tag: each team's corner (team 0 left, team 1 right) and where the waiting partner stands
+const CORNER_X = [36, W - 36], CORNER_POST = [92, W - 92], TAG_ZONE = 175;
+const inCorner = f => f.team === 0 ? f.x < TAG_ZONE : f.x > W - TAG_ZONE;
 const MODE_KEYS = Object.keys(TEAM_MODES);
 
 function tryHit(a, d) {
@@ -2686,7 +2689,7 @@ const net = {
     if (row === 'FIGHTER') {
       this.myChar = (this.myChar + (d || 1) + n) % n; sfx.blip();
       if (this.role === 'client') this.game.presence({ char: this.myChar });
-    } else if (row === 'MODE') { st.mode = MODE_KEYS[(MODE_KEYS.indexOf(st.mode) + (d || 1) + 3) % 3]; this.sel = Math.min(this.sel, this.lobbyRows().length - 1); sfx.blip(); }
+    } else if (row === 'MODE') { st.mode = MODE_KEYS[(MODE_KEYS.indexOf(st.mode) + (d || 1) + MODE_KEYS.length) % MODE_KEYS.length]; this.sel = Math.min(this.sel, this.lobbyRows().length - 1); sfx.blip(); }
     else if (row === 'TEAMS') { st.together = !st.together; sfx.blip(); }
     else if (row === 'MAX FIGHTERS') { st.max = 2 + ((st.max - 2 + (d || 1) + 3) % 3); sfx.blip(); }
     else if (row === 'CPU FILL') { st.cpu = !st.cpu; sfx.blip(); }
@@ -3090,7 +3093,7 @@ const game = {
   beginFight() {
     this.round = 1;
     this.teamWins = [0, 0]; this.champTeam = -1; this.tagQ = null;
-    if (this.teamMode === 'tag') {
+    if (this.teamMode === 'tag' || this.teamMode === 'wrestle') {
       // each team fights one at a time, in a random order; the first pair is random too
       this.tagQ = [0, 1].map(t => this.fighters.filter(f => f.team === t).map(f => f.slot).sort(() => Math.random() - 0.5));
       this.fighters.forEach(f => { f.out = true; f.elim = false; f.wins = 0; });
@@ -3157,7 +3160,7 @@ const game = {
 
   rumbleRow(row, d, ok) {
     const r = this.rumble, team = r.mode !== 'ffa';
-    if (row === 0) { r.mode = MODE_KEYS[(MODE_KEYS.indexOf(r.mode) + (d || 1) + 3) % 3]; sfx.blip(); }
+    if (row === 0) { r.mode = MODE_KEYS[(MODE_KEYS.indexOf(r.mode) + (d || 1) + MODE_KEYS.length) % MODE_KEYS.length]; sfx.blip(); }
     else if (row === 1 && !team) { r.count = r.count === 3 ? 4 : 3; sfx.blip(); }
     else if (row === 2 && team) { r.together = !r.together; sfx.blip(); }
     else if (row === 3) { r.p2 = !r.p2; sfx.blip(); }
@@ -3206,8 +3209,9 @@ const game = {
   drawRumbleSetup() {
     ctx.fillStyle = 'rgba(10,6,16,.6)'; ctx.fillRect(0, 0, W, H);
     const r = this.rumble, humans = this.rumbleHumans(), team = r.mode !== 'ffa';
-    bigText(r.mode === 'tag' ? 'TAG TEAM' : r.mode === 'team' ? 'TEAM BATTLE' : 'ROYAL RUMBLE', 70, 76, '#ff3c32', '#ffe65a');
+    bigText(r.mode === 'tag' ? 'TAG TEAM' : r.mode === 'team' ? 'TEAM BATTLE' : r.mode === 'wrestle' ? 'WRESTLING TAG' : 'ROYAL RUMBLE', 70, 76, '#ff3c32', '#ffe65a');
     smallText(r.mode === 'tag' ? 'Two teams of 2. One fighter per team at a time — lose and your partner tags in. The winner stays on!'
+      : r.mode === 'wrestle' ? 'Like wrestling! Your partner waits in your corner and heals. Hurt? Run to your corner and hold DOWN to tag them in!'
       : r.mode === 'team' ? 'Two teams of 2, all on stage. No friendly fire — crouch beside a fallen partner to revive them. First team to 2 rounds!'
       : 'Everyone for themselves — the last fighter standing wins the round. First to 2 rounds wins!', W / 2, 132, 19, '#fff');
     const n = team ? 4 : Math.max(r.count, humans.length);
@@ -3244,7 +3248,7 @@ const game = {
     const COLS = tm ? s.c.map((_, i) => { const t = teamOf(i, this.rumble.together), k = s.c.slice(0, i).filter((__, j) => teamOf(j, this.rumble.together) === t).length; return k ? TEAM_COL2[t] : TEAM_COL[t]; })
       : ['#2d78f0', '#e63737', '#3ccf5a', '#f5c518'];
     ctx.fillStyle = 'rgba(10,6,16,.55)'; ctx.fillRect(0, 0, W, H);
-    bigText(`${this.rumble.mode === 'tag' ? 'TAG TEAM' : tm ? 'TEAM BATTLE' : 'ROYAL RUMBLE'} — CHOOSE FIGHTERS`, 46, 50, '#ffd23c', '#140f19');
+    bigText(`${this.rumble.mode === 'tag' ? 'TAG TEAM' : this.rumble.mode === 'wrestle' ? 'WRESTLING TAG' : tm ? 'TEAM BATTLE' : 'ROYAL RUMBLE'} — CHOOSE FIGHTERS`, 46, 50, '#ffd23c', '#140f19');
     ROSTER.forEach((c, i) => {
       const [x, y, w, h] = this.cardRect(i);
       ctx.fillStyle = 'rgba(14,9,22,.85)'; ctx.fillRect(x, y, w, h);
@@ -3404,6 +3408,20 @@ const game = {
 
   // team modes: each team on its own side (swapping sides every round in Team Battle)
   startTeamRound() {
+    if (this.teamMode === 'wrestle') {
+      // every round starts fresh: the team members take turns starting, the partner waits in the corner
+      for (const t of [0, 1]) {
+        const q = this.tagQ[t] || [];
+        q.forEach((slot, k) => {
+          const f = this.fighters[slot], starts = k === (this.round - 1) % q.length;
+          Object.assign(f, { out: !starts, elim: false, leaving: false, tagT: 0, wantTag: false, callT: -9 });
+          f.reset(starts ? (t === 0 ? 380 : 900) : CORNER_X[t], t === 0 ? 1 : -1);
+        });
+      }
+      this.roundCommon();
+      this.timer = 99;
+      return;
+    }
     const L = this.live();
     if (this.teamMode === 'tag') {
       for (const f of L) {
@@ -3435,7 +3453,17 @@ const game = {
     if (this.phase !== 'fight') return;
     if (this.mode === 'training') { loser.hp = loser.trail = 100; return; }   // nobody gets knocked out in training
     const alive = this.live().filter(f => f.hp > 0);
-    if (this.teamMode === 'team') {
+    if (this.teamMode === 'wrestle') {
+      const mate = this.cornerMate(loser);
+      if (mate) {                                 // knocked out: the partner in the corner rushes in
+        loser.leaving = true;
+        this.callout(loser, 'OUT');
+        sfx.ko(); this.slow = 0.5; this.shake(10);
+        this.tagIn(loser, mate, true);
+        return;
+      }
+      winner = alive.find(f => isFoe(loser, f)) || winner;
+    } else if (this.teamMode === 'team') {
       const teams = new Set(alive.map(f => f.team));
       if (teams.size > 1) {                       // a partner is still up: crouch beside them to revive
         this.callout(loser, loser.revived ? 'OUT' : 'DOWN');
@@ -3459,7 +3487,7 @@ const game = {
   endRound() {
     if (this.mode === 'survival') return this.endSurvival();
     if (this.teamMode === 'tag') return this.endBout();
-    if (this.teamMode === 'team') {
+    if (this.teamMode === 'team' || this.teamMode === 'wrestle') {
       if (this.koWinner) { this.teamWins[this.koWinner.team]++; this.fighters.forEach(f => { f.wins = this.teamWins[f.team]; }); }
       const t = this.teamWins.findIndex(w => w >= this.roundsToWin);
       if (t >= 0) return this.finishTeams(t);
@@ -3550,6 +3578,71 @@ const game = {
     next.out = false; w.keepHp = w.hp;
     this.round++; this.startRound();
     this.callout(next, 'TAG IN');
+  },
+
+  // wrestling tag: the partner waiting in f's corner, if they can still fight
+  cornerMate(f) {
+    return this.fighters.find(m => m !== f && m.team === f.team && m.out && !m.elim && m.hp > 0) || null;
+  },
+
+  // swap a fighter out for their partner; hot = the partner rushes in after a knockout
+  tagIn(a, p, hot = false) {
+    const t = a.team, dir = t === 0 ? 1 : -1;
+    const keep = f => ({ hp: f.hp, trail: f.trail, meter: f.meter });
+    const pk = keep(p);
+    p.out = false;
+    p.reset(clamp(CORNER_POST[t] + dir * 40, 60, W - 60), dir);
+    Object.assign(p, pk, { meter: Math.min(100, pk.meter + 20), inv: 1, vx: dir * 380, tagT: 0, wantTag: false });
+    if (!hot) {                                   // a normal tag: the tired fighter climbs out to the corner
+      const ak = keep(a);
+      a.out = true;
+      a.reset(CORNER_X[t], dir);
+      Object.assign(a, ak, { tagT: 0, wantTag: false, callT: -9, cornerSince: this.t, prevDn: true });
+    }
+    this.callout(p, hot ? 'TAG IN!' : 'TAG!');
+    sfx.select(); sfx.block();
+    const hand = [CORNER_POST[t] + dir * 10, GROUND - 95];
+    this.effect('breakout', hand); this.shake(6);
+    this.sparks(hand, 12, TEAM_COL2[t], dir); this.sparks(hand, 8, '#ffe65a', -dir);
+  },
+
+  // wrestling tag, every frame of a fight: tags, the corner partner healing, knocked-out fighters leaving
+  updateWrestle(F, dt) {
+    for (const f of this.fighters) {
+      if (f.leaving) {                            // the knocked-out fighter rolls out of the ring
+        f.alpha = Math.max(0, f.alpha - dt * 1.4);
+        if (f.alpha <= 0) { f.leaving = false; f.out = true; f.elim = true; }
+        continue;
+      }
+      if (f.out && !f.elim && f.hp > 0) {         // resting in the corner: slowly get health back
+        f.hp = f.trail = Math.min(100, f.hp + dt * 2);
+        f.clock += dt;
+        const c = this.ctrl[f.slot];             // a human in the corner can call for the tag (hold DOWN)
+        if (c && (c.type === 'kb' || c.type === 'pad')) {
+          const dn = this.inputFor(f, dt).down;
+          if (dn && !f.prevDn && this.t - (f.cornerSince || -9) > 0.8) f.callT = this.t;
+          f.prevDn = dn;
+        }
+      }
+    }
+    for (const a of F) {
+      const mate = !a.leaving && a.hp > 0 && this.cornerMate(a);
+      const ok = mate && a.grounded && inCorner(a) && a.state === 'crouch';
+      a.tagT = ok ? (a.tagT || 0) + dt : 0;
+      if (a.tagT >= 0.3) this.tagIn(a, mate);
+    }
+  },
+
+  // CPU in wrestling tag: when hurt (or the partner is calling), run to the corner and crouch to tag
+  cpuTag(f) {
+    const mate = this.cornerMate(f);
+    if (!mate || f.hp <= 0 || !f.canAct) return null;
+    const called = this.t - (mate.callT || -9) < 1.5;
+    if (!f.wantTag && (called || (f.hp < 35 && mate.hp > f.hp + 30))) f.wantTag = true;
+    if (!f.wantTag) return null;
+    if (this.live().some(o => isFoe(f, o) && o.hp > 0 && o.attacking && Math.abs(o.x - f.x) < 120) && Math.random() < 0.5) return null;
+    if (!inCorner(f) || Math.abs(f.x - CORNER_X[f.team]) > TAG_ZONE - 40) return { ...NO_INPUT, left: f.team === 0, right: f.team === 1 };
+    return { ...NO_INPUT, down: true };
   },
 
   finishTeams(t) {
@@ -3664,6 +3757,7 @@ const game = {
     if (c.type === 'kb') return readInput(c.scheme);
     if (c.type === 'cpu') {
       if (this.teamMode === 'team') { const r = this.cpuRevive(f); if (r) return r; }
+      if (this.teamMode === 'wrestle') { const r = this.cpuTag(f); if (r) return r; }
       return c.ai.get(f, this.targetOf(f), dt);
     }
     if (c.type === 'pad') return readPad(c.index);
@@ -3933,8 +4027,8 @@ const game = {
         this.timer = 0; this.phase = 'ko'; this.phaseT = 0; this.koText = 'TIME!';
         const ranked = F.filter(f => f.hp > 0).sort((a, b) => b.hp - a.hp);
         this.koWinner = ranked.length && (ranked.length === 1 || ranked[0].hp > ranked[1].hp) ? ranked[0] : null;
-        if (this.teamMode === 'team') {                 // time out: the team with more health left wins
-          const sum = t => F.filter(f => f.team === t && f.hp > 0).reduce((a, f) => a + f.hp, 0);
+        if (this.teamMode === 'team' || this.teamMode === 'wrestle') {   // time out: the team with more health left wins
+          const sum = t => (this.teamMode === 'wrestle' ? this.fighters.filter(f => !f.elim) : F).filter(f => f.team === t && f.hp > 0).reduce((a, f) => a + f.hp, 0);
           const a = sum(0), b = sum(1);
           this.koWinner = a === b ? null : ranked.find(f => f.team === (a > b ? 0 : 1)) || null;
         }
@@ -3951,6 +4045,7 @@ const game = {
     F.forEach((f, i) => f.update(dt, inputs[i], this.targetOf(f)));
     for (const a of F) for (const d of F) if (a !== d) tryHit(a, d);
     if (this.teamMode === 'team' && this.phase === 'fight') this.updateRevive(F, dt);
+    if (this.teamMode === 'wrestle' && (this.phase === 'fight' || this.phase === 'ko')) this.updateWrestle(F, dt);
     if (this.mode === 'training' && this.phase === 'fight') this.updateTraining(dt);
     this.updateProjs(dt);
 
@@ -4352,6 +4447,7 @@ const game = {
         ctx.fill();
       }
     }
+    if (this.teamMode === 'wrestle') this.drawCorners();
     // projectiles (shockwaves under the fighters)
     for (const p of this.projs.filter(p => p.kind === 'wave' || p.kind === 'twister')) this.drawProj(p);
     // motion trails then fighters (the one attacking on top)
@@ -4428,7 +4524,7 @@ const game = {
 
     // combo counters
     for (const p of this.pops) {
-      const crowd = this.live().length > 2, leftSide = this.teamMode === 'tag' ? p.f.team === 0 : p.f === p1;
+      const crowd = this.live().length > 2, leftSide = this.teamMode === 'tag' || this.teamMode === 'wrestle' ? p.f.team === 0 : p.f === p1;
       const x = crowd ? clamp(p.f.x, 130, W - 130) : leftSide ? 170 : W - 170, y = crowd ? 250 : 172;
       const s = 1 + 0.4 * Math.max(0, 1 - p.t / 0.12), al = Math.min(1, (1.1 - p.t) / 0.3);
       bigText(`${p.n} HITS`, 50 * s, y, '#ffd23c', '#7a1414', al, x);
@@ -4443,7 +4539,7 @@ const game = {
         const title = this.teamMode === 'tag' ? `BOUT ${this.round}` : this.mode !== 'story' ? `ROUND ${this.round}` : p2.boss ? 'FINAL BATTLE' : `CHAPTER ${this.story.chapter + 1}`;
         const boss = this.mode === 'story' && p2.boss, fade = Math.min(1, pt * 4, (1.1 - pt) * 5);
         bigText(title, 110 * Math.min(1, 0.5 + pt * 2), 270, boss ? '#ff9ce6' : '#fff', '#1e1432', fade);
-        const names = t => this.live().filter(f => f.team === t).map(f => f.char.name).join(' & ');
+        const names = t => (this.teamMode === 'wrestle' ? this.fighters : this.live()).filter(f => f.team === t).map(f => f.char.name).join(' & ');
         if (this.teamMode) smallText(`${names(0)}   VS   ${names(1)}${this.round === 1 ? `   ·   ${st.name}` : ''}`, W / 2, 350, 26, '#ffd23c', 'center', fade);
         else if (this.round === 1) smallText(`${this.fighters.map(f => f.char.name).join('  VS  ')}   ·   ${st.name}`, W / 2, 350, 26, '#ffd23c', 'center', fade);
       } else bigText('FIGHT!', 110 * (1.5 - 0.4 * Math.min(1, (pt - 1.1) * 6)), 270, '#ffdc3c', '#961414');
@@ -4456,7 +4552,7 @@ const game = {
       if (pt > 1.2 && this.mode !== 'story' && this.mode !== 'survival') {
         const w = this.koWinner;
         const txt = !w ? 'DRAW' : this.teamMode === 'tag' ? `${w.char.name} WINS THE BOUT`
-          : this.teamMode === 'team' ? `TEAM ${TEAM_NAMES[w.team]} TAKES ROUND ${this.round}` : `${w.char.name} TAKES ROUND ${this.round}`;
+          : this.teamMode === 'team' || this.teamMode === 'wrestle' ? `TEAM ${TEAM_NAMES[w.team]} TAKES ROUND ${this.round}` : `${w.char.name} TAKES ROUND ${this.round}`;
         bigText(txt, 44, this.perfect ? 430 : 360, '#fff', '#140f19', (pt - 1.2) * 3);
       }
     } else if (this.phase === 'over' && this.mode === 'survival') {
@@ -4506,6 +4602,38 @@ const game = {
       ? (net.role ? 'II: CLOSE   ·   B: LEAVE THE ONLINE GAME' : 'II: RESUME   ·   B: QUIT TO MENU')
       : (net.role ? 'ESC / P: CLOSE   ·   Q: LEAVE THE ONLINE GAME' : 'ESC / P: RESUME   ·   Q: QUIT TO MENU'));
     else if (this.showGuide) this.drawGuide('CONTROL GUIDE', 'TAB: CLOSE AND KEEP FIGHTING');
+  },
+
+  // wrestling tag: a corner post with ropes on each side, the waiting partner standing behind them
+  drawCorners() {
+    for (const t of [0, 1]) {
+      const px = CORNER_POST[t], edge = t === 0 ? -40 : W + 40, mate = this.fighters.find(m => m.team === t && m.out && !m.elim);
+      if (mate) {
+        ctx.save(); ctx.globalAlpha = 0.92;
+        const s = skeleton(POSES.stance, CORNER_X[t], 0, t === 0 ? 1 : -1, mate.sc);
+        drawFighter(s, mate.look, t === 0 ? 1 : -1, { t: mate.clock });
+        ctx.restore();
+        const active = this.live().find(a => a.team === t && !a.leaving && a.hp > 0);
+        const called = this.t - (mate.callT || -9) < 1;
+        if (called || (active && inCorner(active))) smallText(called ? 'TAG ME IN!' : 'TAG!', CORNER_X[t] + (t === 0 ? 20 : -20), GROUND - 205, 16, '#ffd23c', 'center', 0.6 + 0.4 * Math.sin(this.t * 8));
+      }
+      // ropes in front of the partner, then the post
+      const ropes = [['#e8e2ee', 52], [TEAM_COL[t], 92], ['#e8e2ee', 132]];
+      ctx.lineWidth = 5;
+      for (const [col, h] of ropes) { ctx.strokeStyle = col; ctx.beginPath(); ctx.moveTo(edge, GROUND - h + 6); ctx.lineTo(px, GROUND - h); ctx.stroke(); }
+      ctx.fillStyle = '#2a2230'; ctx.fillRect(px - 7, GROUND - 160, 14, 160);
+      ctx.fillStyle = TEAM_COL[t]; ctx.fillRect(px - 10, GROUND - 168, 20, 20);
+      ctx.fillStyle = TEAM_COL2[t]; for (const [, h] of ropes) ctx.fillRect(px - 9, GROUND - h - 6, 18, 12);
+      // tag-in hint for a human fighter on stage
+      const a = this.live().find(f => f.team === t && !f.leaving && f.hp > 0);
+      if (a && mate && mate.hp > 0 && this.phase === 'fight' && this.isHumanHere(a)) {
+        const hy = a.skel.head[1] - 58 * a.sc;
+        if (inCorner(a)) {
+          smallText(a.tagT > 0 ? 'TAGGING…' : `HOLD ${isTouch ? '▼' : 'DOWN'} TO TAG`, a.x, hy, 16, '#ffd23c');
+          if (a.tagT > 0) { ctx.fillStyle = '#140f19'; ctx.fillRect(a.x - 40, hy + 8, 80, 8); ctx.fillStyle = '#ffd23c'; ctx.fillRect(a.x - 40, hy + 8, 80 * Math.min(1, a.tagT / 0.3), 8); }
+        } else if (a.hp < 40) smallText(t === 0 ? '◀ TAG YOUR PARTNER' : 'TAG YOUR PARTNER ▶', a.x, hy, 15, '#ff9a8a', 'center', 0.6 + 0.4 * Math.sin(this.t * 6));
+      }
+    }
   },
 
   drawOneFighter(f) {
@@ -4742,7 +4870,7 @@ const game = {
   },
 
   drawHUD() {
-    if (this.teamMode === 'tag') return this.drawTagHUD();
+    if (this.teamMode === 'tag' || this.teamMode === 'wrestle') return this.drawTagHUD();
     if (this.fighters.length > 2) return this.drawCrowdHUD();
     const bw = 480, bh = 24, y = 30;
     [[this.p1, 40, false, 'V'], [this.p2, W - 40 - bw, true, ';']].forEach(([f, x0, right, key]) => {
@@ -4778,9 +4906,11 @@ const game = {
   drawTagHUD() {
     const bw = 480, bh = 24, y = 30, L = this.live();
     [0, 1].forEach(t => {
-      const f = L.find(x => x.team === t), right = t === 1, x0 = right ? W - 40 - bw : 40;
+      const wr = this.teamMode === 'wrestle';
+      const f = L.find(x => x.team === t && !x.leaving) || L.find(x => x.team === t), right = t === 1, x0 = right ? W - 40 - bw : 40;
       const me = f && net.active && f.slot === net.mySlot;
-      smallText(`TEAM ${TEAM_NAMES[t]}`, right ? x0 + bw : x0, y - 14, 16, TEAM_COL2[t], right ? 'right' : 'left');
+      const dots = wr ? `  ${'●'.repeat(this.teamWins[t])}${'○'.repeat(Math.max(0, this.roundsToWin - this.teamWins[t]))}` : '';
+      smallText(right ? `${dots.trim()}  TEAM ${TEAM_NAMES[t]}` : `TEAM ${TEAM_NAMES[t]}${dots}`, right ? x0 + bw : x0, y - 14, 16, TEAM_COL2[t], right ? 'right' : 'left');
       ctx.fillStyle = TEAM_COL[t]; ctx.fillRect(x0 - 5, y - 5, bw + 10, bh + 10);
       ctx.fillStyle = '#140f19'; ctx.fillRect(x0 - 2, y - 2, bw + 4, bh + 4);
       ctx.fillStyle = '#463c46'; ctx.fillRect(x0, y, bw, bh);
@@ -4795,7 +4925,7 @@ const game = {
       q.forEach((slot, k) => {
         const m = this.fighters[slot]; if (!m) return;
         const cx = right ? x0 + bw - 210 - k * 120 : x0 + 210 + k * 120, cy = y + bh + 18;
-        const st = m.elim ? 'OUT' : !m.out ? 'FIGHTING' : 'NEXT';
+        const st = m.elim ? 'OUT' : !m.out ? 'FIGHTING' : wr ? `CORNER · ${Math.ceil(m.hp)} HP` : 'NEXT';
         ctx.fillStyle = 'rgba(14,9,22,.85)'; ctx.fillRect(cx - 56, cy - 15, 112, 32);
         ctx.strokeStyle = m.elim ? '#5a4a5a' : !m.out ? '#ffd23c' : TEAM_COL[t]; ctx.lineWidth = 2; ctx.strokeRect(cx - 56, cy - 15, 112, 32);
         smallText(m.char.name, cx, cy - 4, 14, m.elim ? '#777' : m.look.color);
