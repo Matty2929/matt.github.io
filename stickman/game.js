@@ -70,6 +70,11 @@ const SP = {
   counter:  { dmg: 20, kb: 560, stun: 0.55, knockdown: true, launch: -600, special: true },
   twister:  { dmg: 4, kb: 40, stun: 0.4, special: true },
   twisterEnd: { dmg: 8, kb: 260, stun: 0.5, knockdown: true, launch: -900, special: true },
+  roll:     { dmg: 4.2, kb: 150, stun: 0.38, special: true },
+  rollEnd:  { dmg: 9, kb: 460, stun: 0.5, knockdown: true, launch: -640, special: true },
+  thorn:    { dmg: 12, kb: 40, stun: 1.15, special: true },
+  breath:   { dmg: 2.6, kb: 70, stun: 0.3, special: true },
+  sonic:    { dmg: 12, kb: 420, stun: 0.5, special: true },
 };
 
 // ---------------------------------------------------------------------------
@@ -118,6 +123,18 @@ const ROSTER = [
   { name: 'MATTHEW', style: 'Wind dancer', color: '#e3e7ee', dark: '#8a96a8', alt: ['#ffb74d', '#b07a2a'], accent: '#00d8ff', acc: 'scarf',
     sc: 0.97, line: 1, stats: { pow: 0.95, spd: 1.15, def: 1.05, jmp: 1.18 }, bars: [3, 4, 2, 5],
     special: 'tornado', spName: 'CYCLONE GALE', spDesc: 'A slow tornado that traps foes and flings them up' },
+  { name: 'ROCCO', style: 'Bruiser', color: '#46566b', dark: '#27313f', alt: ['#c0763a', '#7a4620'], accent: '#ff7043', acc: 'mohawk',
+    sc: 1.12, line: 1.3, stats: { pow: 1.2, spd: 0.88, def: 0.8, jmp: 0.9 }, bars: [5, 2, 4, 2],
+    special: 'roll', spName: 'WRECKING BALL', spDesc: 'Curls up and rolls through the foe — four crushing hits' },
+  { name: 'IVY', style: 'Nature witch', color: '#6a9f3a', dark: '#3d6420', alt: ['#b388ff', '#6a4fb0'], accent: '#ff80ab', acc: 'flower',
+    sc: 0.96, line: 1, stats: { pow: 0.95, spd: 1.05, def: 1.05, jmp: 1.1 }, bars: [3, 4, 2, 4],
+    special: 'thorns', spName: 'THORN SNARE', spDesc: 'Thorns burst up under the foe and root them in place' },
+  { name: 'DRAKE', style: 'Dragon knight', color: '#8e2a1e', dark: '#561510', alt: ['#2e6b8e', '#173f57'], accent: '#ffb300', acc: 'horns',
+    sc: 1.06, line: 1.2, stats: { pow: 1.1, spd: 0.95, def: 0.92, jmp: 1 }, bars: [4, 3, 4, 3],
+    special: 'flame', spName: 'DRAGON BREATH', spDesc: 'A roaring stream of fire that burns again and again' },
+  { name: 'ECHO', style: 'Sonic DJ', color: '#3949ab', dark: '#1f2a6e', alt: ['#ff6e40', '#a8401f'], accent: '#00e5ff', acc: 'headphones',
+    sc: 0.98, line: 1, stats: { pow: 1, spd: 1.08, def: 1.02, jmp: 1.08 }, bars: [3, 4, 3, 4],
+    special: 'sonic', spName: 'SONIC BOOM', spDesc: 'A thunder clap — sound waves blast out both ways' },
 ];
 const BAR_NAMES = ['POWER', 'SPEED', 'DEFENSE', 'JUMP'];
 
@@ -158,6 +175,10 @@ const STORY = {
     JEFFREY: 'Heh... the Void taught me some new tricks. Catch!',
     CEMMER: 'My shield guards the Void King now. You shall not pass!',
     MATTHEW: 'The wind whispers his name... and it howls for you!',
+    ROCCO: 'Nothing stops a rolling stone... and the Void keeps me rolling!',
+    IVY: 'My garden grows thorns for you now. Stay... forever.',
+    DRAKE: 'The dragon inside me answers to the Void King now. BURN!',
+    ECHO: 'Turn it up! The Void\'s beat is the only beat I hear!',
   },
   replies: ['Snap out of it! I don\'t want to hurt you!', 'I know you\'re still in there. Let\'s go!',
             'Hang on — I\'ll break the spell!', 'Remember our showdowns? Fight it!',
@@ -173,6 +194,7 @@ const STORY = {
           'Save your special meter for him — only a special move can knock the Void King down!',
           'We\'re all free now... Go! Finish him for all of us!'],
 };
+const stagePer = n => n > 10 ? 6 : n > 8 ? 5 : 4;
 const stageByName = n => STAGES.find(s => s.name === n) || STAGES[0];
 // pick the possessed friends for a story run: half from the newest fighters, the rest from everyone else, in random order
 function pickStoryOpponents(me) {
@@ -454,7 +476,18 @@ for (const b of touchUI.querySelectorAll('button')) {
   b.addEventListener('pointercancel', off);
   b.addEventListener('pointerleave', off);
 }
-const isTouch = matchMedia('(pointer: coarse)').matches;
+let isTouch = matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 0 && matchMedia('(hover: none)').matches);
+// a phone or tablet: switch to touch controls the moment someone touches the screen, and go full screen where allowed
+let triedFull = false;
+addEventListener('pointerdown', e => {
+  if (e.pointerType !== 'touch') return;
+  if (!isTouch) { isTouch = true; if (typeof game !== 'undefined' && game.screen === 'fight') touchUI.classList.toggle('on', !game.twoP); }
+  if (!triedFull) {
+    triedFull = true;
+    const el = document.documentElement;
+    try { if (el.requestFullscreen && !document.fullscreenElement) el.requestFullscreen({ navigationUI: 'hide' }).catch(() => {}); } catch (err) { /* not allowed here */ }
+  }
+}, true);
 
 // P1: A D move · W jump · S crouch · Z punch · X kick · C block · V special
 // P2: ← → move · ↑ jump · ↓ crouch · J punch · K kick · L block · ; special
@@ -880,6 +913,125 @@ const STAGES = [
       g.strokeStyle = '#46524a'; g.lineWidth = 2;
       for (let y = GROUND + 30; y < H + 40; y += 34) for (let x = -40 + ((y / 34) % 2) * 50; x < W + 40; x += 100) g.strokeRect(x, y - 30, 100, 34);
     } },
+  { name: 'HAUNTED HILL', tr: -3, bpm: 132, shadow: '#0c0a14', dust: '150,140,170', fx: 'fireflies',
+    paint(g) {
+      const sky = g.createLinearGradient(0, -40, 0, GROUND);
+      sky.addColorStop(0, '#0b0a1e'); sky.addColorStop(0.6, '#2a1f4a'); sky.addColorStop(1, '#4a3a5e');
+      g.fillStyle = sky; g.fillRect(-40, -40, W + 80, GROUND + 40);
+      const rnd = seeded(131);
+      for (let i = 0; i < 70; i++) { g.fillStyle = `rgba(255,255,255,${0.3 + rnd() * 0.6})`; g.fillRect(rnd() * W, rnd() * 300, 2, 2); }
+      const glow = g.createRadialGradient(W * 0.78, 150, 30, W * 0.78, 150, 190);
+      glow.addColorStop(0, 'rgba(255,250,220,.5)'); glow.addColorStop(1, 'rgba(255,250,220,0)');
+      g.fillStyle = glow; g.fillRect(W * 0.78 - 200, -50, 400, 400);
+      g.fillStyle = '#fdf6d8'; g.beginPath(); g.arc(W * 0.78, 150, 74, 0, Math.PI * 2); g.fill();
+      g.fillStyle = 'rgba(200,190,160,.5)'; for (const [dx, dy, rr] of [[-20, -15, 14], [22, 10, 10], [-5, 30, 8]]) { g.beginPath(); g.arc(W * 0.78 + dx, 150 + dy, rr, 0, Math.PI * 2); g.fill(); }
+      hills(g, rnd, '#241a36', 430, 60);
+      // the manor on the hill
+      const mx = 330, my = 360;
+      g.fillStyle = '#140f22';
+      g.fillRect(mx - 120, my - 90, 240, 140); g.fillRect(mx - 160, my - 40, 60, 90); g.fillRect(mx + 100, my - 60, 50, 110);
+      g.beginPath(); g.moveTo(mx - 135, my - 90); g.lineTo(mx, my - 170); g.lineTo(mx + 135, my - 90); g.fill();
+      g.beginPath(); g.moveTo(mx + 95, my - 60); g.lineTo(mx + 125, my - 130); g.lineTo(mx + 155, my - 60); g.fill();
+      g.fillRect(mx + 40, my - 160, 14, 50);
+      g.fillStyle = '#ffcf5a';
+      for (const [wx, wy] of [[-80, -50], [-30, -50], [30, -50], [80, -50], [-55, 0], [55, 0], [120, -30], [-135, -10]]) if (rnd() < 0.7) g.fillRect(mx + wx - 7, my + wy - 10, 14, 20);
+      hills(g, rnd, '#1a1328', 500, 45);
+      // dead trees
+      const branch = (x, y, len, ang, d) => {
+        if (d <= 0 || len < 6) return;
+        const x2 = x + Math.cos(ang) * len, y2 = y + Math.sin(ang) * len;
+        g.lineWidth = d * 2.2; g.beginPath(); g.moveTo(x, y); g.lineTo(x2, y2); g.stroke();
+        branch(x2, y2, len * 0.7, ang - 0.45 - rnd() * 0.3, d - 1); branch(x2, y2, len * 0.68, ang + 0.4 + rnd() * 0.3, d - 1);
+      };
+      g.strokeStyle = '#0d0916'; g.lineCap = 'round';
+      branch(90, GROUND, 120, -Math.PI / 2 - 0.1, 6); branch(1180, GROUND, 140, -Math.PI / 2 + 0.12, 6); branch(870, GROUND, 80, -Math.PI / 2, 5);
+      // fog
+      for (let i = 0; i < 9; i++) { g.fillStyle = 'rgba(190,180,220,.08)'; g.beginPath(); g.ellipse(rnd() * W, 520 + rnd() * 60, 200 + rnd() * 150, 26, 0, 0, Math.PI * 2); g.fill(); }
+      // ground and tombstones
+      g.fillStyle = '#1c2218'; g.fillRect(-40, GROUND, W + 80, H - GROUND + 40);
+      g.fillStyle = '#2c3a24'; g.fillRect(-40, GROUND, W + 80, 6);
+      for (const tx of [180, 470, 560, 760, 1010, 1100]) {
+        const th = 46 + rnd() * 26, tw = 34 + rnd() * 12;
+        g.fillStyle = '#4b4a5a'; g.beginPath(); g.moveTo(tx - tw / 2, GROUND); g.lineTo(tx - tw / 2, GROUND - th + tw / 2); g.arc(tx, GROUND - th + tw / 2, tw / 2, Math.PI, 0); g.lineTo(tx + tw / 2, GROUND); g.fill();
+        g.fillStyle = '#353444'; g.fillRect(tx - 9, GROUND - th + 18, 18, 3); g.fillRect(tx - 2, GROUND - th + 10, 4, 18);
+      }
+      g.strokeStyle = '#2a3a22'; g.lineWidth = 2;
+      for (let x = -40; x < W + 40; x += 14) { g.beginPath(); g.moveTo(x, GROUND); g.lineTo(x + 3, GROUND - 6 - rnd() * 6); g.stroke(); }
+    } },
+  { name: 'MOON BASE', tr: 1, bpm: 146, shadow: '#1b1b22', dust: '200,200,210', fx: 'stars', grav: 0.72,
+    paint(g) {
+      g.fillStyle = '#04040c'; g.fillRect(-40, -40, W + 80, GROUND + 40);
+      const rnd = seeded(211);
+      for (let i = 0; i < 160; i++) { g.fillStyle = `rgba(255,255,255,${0.25 + rnd() * 0.75})`; const sz = rnd() < 0.1 ? 3 : 1.6; g.fillRect(rnd() * W, rnd() * 470, sz, sz); }
+      // Earth
+      const ex = 230, ey = 150;
+      const eg = g.createRadialGradient(ex - 25, ey - 25, 10, ex, ey, 80);
+      eg.addColorStop(0, '#5fb3ff'); eg.addColorStop(1, '#1a4f9e');
+      g.fillStyle = eg; g.beginPath(); g.arc(ex, ey, 78, 0, Math.PI * 2); g.fill();
+      g.save(); g.beginPath(); g.arc(ex, ey, 78, 0, Math.PI * 2); g.clip();
+      g.fillStyle = '#4caf50'; for (const [dx, dy, rx, ry] of [[-30, -20, 30, 20], [20, 25, 26, 14], [35, -35, 14, 10]]) { g.beginPath(); g.ellipse(ex + dx, ey + dy, rx, ry, 0.4, 0, Math.PI * 2); g.fill(); }
+      g.fillStyle = 'rgba(255,255,255,.7)'; for (let k = 0; k < 5; k++) { g.beginPath(); g.ellipse(ex - 60 + rnd() * 120, ey - 60 + rnd() * 120, 22, 5, 0.3, 0, Math.PI * 2); g.fill(); }
+      g.fillStyle = 'rgba(0,0,20,.45)'; g.beginPath(); g.arc(ex + 40, ey + 20, 80, 0, Math.PI * 2); g.fill();
+      g.restore();
+      // grey mountains
+      hills(g, rnd, '#3a3a46', 430, 80); hills(g, rnd, '#55556a', 500, 40);
+      // the base: domes, tower, solar panels
+      const dome = (x, rr) => {
+        g.fillStyle = '#c8cdd8'; g.beginPath(); g.arc(x, GROUND, rr, Math.PI, 0); g.fill();
+        g.strokeStyle = '#8a93a6'; g.lineWidth = 2; for (let k = 1; k < 4; k++) { g.beginPath(); g.arc(x, GROUND, rr * k / 4, Math.PI, 0); g.stroke(); }
+        g.fillStyle = '#7fdcff'; g.fillRect(x - rr * 0.2, GROUND - rr * 0.5, rr * 0.4, rr * 0.22);
+      };
+      dome(980, 110); dome(1150, 70); dome(110, 80);
+      g.fillStyle = '#9aa3b5'; g.fillRect(845, GROUND - 260, 10, 260);
+      g.strokeStyle = '#9aa3b5'; g.lineWidth = 3; for (let y = GROUND - 250; y < GROUND; y += 30) { g.beginPath(); g.moveTo(838, y); g.lineTo(862, y + 30); g.stroke(); }
+      g.fillStyle = '#ff3d3d'; g.beginPath(); g.arc(850, GROUND - 266, 7, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#2a3f8f'; for (const sx of [380, 470]) { g.fillRect(sx, GROUND - 70, 70, 40); g.fillStyle = '#6a7fd0'; g.fillRect(sx + 4, GROUND - 66, 62, 2); g.fillStyle = '#2a3f8f'; }
+      g.fillStyle = '#9aa3b5'; g.fillRect(412, GROUND - 30, 6, 30); g.fillRect(502, GROUND - 30, 6, 30);
+      // lunar ground with craters
+      g.fillStyle = '#8d8d99'; g.fillRect(-40, GROUND, W + 80, H - GROUND + 40);
+      g.fillStyle = '#a7a7b3'; g.fillRect(-40, GROUND, W + 80, 5);
+      for (let i = 0; i < 16; i++) {
+        const cx = rnd() * W, cy = GROUND + 25 + rnd() * 90, cr = 14 + rnd() * 30;
+        g.fillStyle = '#74747f'; g.beginPath(); g.ellipse(cx, cy, cr, cr * 0.3, 0, 0, Math.PI * 2); g.fill();
+        g.fillStyle = '#a9a9b5'; g.beginPath(); g.ellipse(cx, cy - cr * 0.12, cr, cr * 0.18, 0, Math.PI, Math.PI * 2); g.fill();
+      }
+    } },
+  { name: 'SKY CASTLE', tr: 3, bpm: 142, shadow: '#3a4a6a', dust: '235,240,255', fx: 'feathers',
+    paint(g) {
+      const sky = g.createLinearGradient(0, -40, 0, GROUND);
+      sky.addColorStop(0, '#3e8ef7'); sky.addColorStop(0.6, '#8fd0ff'); sky.addColorStop(1, '#e6f6ff');
+      g.fillStyle = sky; g.fillRect(-40, -40, W + 80, GROUND + 40);
+      const rnd = seeded(307);
+      g.fillStyle = '#fff6c8'; g.beginPath(); g.arc(1080, 110, 60, 0, Math.PI * 2); g.fill();
+      // rainbow
+      ['#ff5252', '#ffab40', '#ffee58', '#66bb6a', '#42a5f5', '#7e57c2'].forEach((c, i) => {
+        g.strokeStyle = c; g.globalAlpha = 0.35; g.lineWidth = 12; g.beginPath(); g.arc(640, 640, 520 - i * 12, Math.PI * 1.08, Math.PI * 1.92); g.stroke();
+      });
+      g.globalAlpha = 1;
+      const cloud = (x, y, k, col) => { g.fillStyle = col; for (const [dx, dy, rr] of [[0, 0, 40], [40, -14, 50], [90, 0, 42], [50, 16, 44], [-36, 12, 30], [128, 14, 30]]) { g.beginPath(); g.arc(x + dx * k, y + dy * k, rr * k, 0, Math.PI * 2); g.fill(); } };
+      cloud(80, 120, 0.8, 'rgba(255,255,255,.85)'); cloud(420, 70, 0.6, 'rgba(255,255,255,.8)'); cloud(760, 160, 0.7, 'rgba(255,255,255,.8)');
+      // floating islands with towers
+      const island = (x, y, w) => {
+        g.fillStyle = '#7a5a3a'; g.beginPath(); g.moveTo(x - w / 2, y); g.lineTo(x + w / 2, y); g.lineTo(x + w * 0.15, y + w * 0.5); g.lineTo(x - w * 0.1, y + w * 0.6); g.closePath(); g.fill();
+        g.fillStyle = '#5fbf4a'; g.fillRect(x - w / 2, y - 8, w, 10);
+      };
+      island(300, 330, 160); island(1000, 290, 200);
+      const tower = (x, base, w, h, roof) => {
+        g.fillStyle = '#eef1f8'; g.fillRect(x - w / 2, base - h, w, h);
+        g.fillStyle = '#c9d2e6'; for (let k = 0; k < 4; k++) g.fillRect(x - w / 2 + k * w / 3.5, base - h - 10, w / 7, 10);
+        g.fillStyle = roof; g.beginPath(); g.moveTo(x - w / 2 - 6, base - h - 10); g.lineTo(x, base - h - w * 1.2); g.lineTo(x + w / 2 + 6, base - h - 10); g.fill();
+        g.fillStyle = '#5a7bd8'; g.fillRect(x - 5, base - h * 0.6, 10, 16);
+      };
+      tower(1000, 282, 60, 150, '#3f6fd8'); tower(940, 282, 40, 100, '#e0567a'); tower(1065, 282, 40, 110, '#e0567a'); tower(300, 322, 44, 90, '#3f6fd8');
+      // big cloud bank below the arena
+      for (let i = 0; i < 14; i++) cloud(-60 + i * 100, 520 + rnd() * 30, 0.9, i % 2 ? '#ffffff' : '#eef6ff');
+      // marble floor
+      g.fillStyle = '#e8edf7'; g.fillRect(-40, GROUND, W + 80, H - GROUND + 40);
+      g.fillStyle = '#ffd54f'; g.fillRect(-40, GROUND, W + 80, 6);
+      g.strokeStyle = '#c3cce0'; g.lineWidth = 2;
+      for (let x = -40; x < W + 40; x += 80) { g.beginPath(); g.moveTo(x, GROUND + 6); g.lineTo(x - 40, H + 40); g.stroke(); }
+      g.beginPath(); g.moveTo(-40, GROUND + 60); g.lineTo(W + 40, GROUND + 60); g.stroke();
+    } },
   { name: 'VOID RIFT', tr: 0, bpm: 156, track: 'boss', shadow: '#05020a', dust: '180,120,255', secret: true,
     paint(g) {
       const sky = g.createLinearGradient(0, -40, 0, GROUND);
@@ -1051,7 +1203,7 @@ class Fighter {
     // physics
     this.x += this.vx * dt;
     if (!this.hover && (this.air > 0 || this.vy < 0)) {
-      this.vy += GRAV * dt;
+      this.vy += GRAV * ((game.stage && game.stage.grav) || 1) * dt;
       this.air -= this.vy * dt;
       if (this.air <= 0) { this.air = 0; this.vy = 0; this.land(); }
     }
@@ -1131,6 +1283,45 @@ class Fighter {
       case 'tornado':
         this.vx = 0;
         if (!this.spawned && t >= 0.22) { this.spawned = true; game.spawnProj(this, 'twister', [this.x + this.f * 70, GROUND]); }
+        if (t >= 0.6) this.endSpecial(opp);
+        break;
+      case 'roll': {                                   // rolls through: one hit per 0.15 s, the last one launches
+        if (t < 0.15) { this.vx = 0; break; }
+        const seg = t < 0.75 ? Math.floor((t - 0.15) / 0.15) : 9;
+        if (seg !== this.lastSeg) { this.lastSeg = seg; this.hitDone = false; if (seg < 9) sfx.whoosh(); }
+        this.vx = t < 0.75 ? this.f * 760 : 0;
+        if (t < 0.75 && Math.random() < 0.35) game.dust(this.x, 0.5);
+        if (t < 0.75 && !this.hitDone) for (const d of game.live()) {
+          if (!isFoe(this, d) || d.downed || d.inv > 0 || d.hp <= 0) continue;
+          if (Math.abs(d.x - this.x) < 100 * this.sc && Math.abs(d.air - this.air) < 110) {
+            this.hitDone = true; d.takeHit(seg >= 3 ? SP.rollEnd : SP.roll, this, [d.x - this.f * 20, GROUND - 70 - d.air]); break;
+          }
+        }
+        if (t >= 0.95) this.endSpecial(opp);
+        break;
+      }
+      case 'thorns':
+        this.vx = 0;
+        if (!this.spawned && t >= 0.2) { this.spawned = true; game.spawnProj(this, 'thorn', [clamp(opp.x, 40, W - 40), GROUND]); sfx.rumble(); }
+        if (t >= 0.55) this.endSpecial(opp);
+        break;
+      case 'flame': {
+        this.vx = 0;
+        if (t >= 0.15 && t < 0.75) {
+          const k = Math.floor((t - 0.15) / 0.075);
+          if (k !== this.lastSeg) { this.lastSeg = k; const h = this.skel.head; game.spawnProj(this, 'breath', [h[0] + this.f * 22, h[1] + 8]); }
+        }
+        if (t >= 0.9) this.endSpecial(opp);
+        break;
+      }
+      case 'sonic':
+        this.vx = 0;
+        if (!this.spawned && t >= 0.2) {
+          this.spawned = true;
+          const y = GROUND - 95 * this.sc - this.air;
+          game.spawnProj(this, 'sonic', [this.x + 40, y], 1); game.spawnProj(this, 'sonic', [this.x - 40, y], -1);
+          game.shake(6); game.flash = Math.max(game.flash, 0.15);
+        }
         if (t >= 0.6) this.endSpecial(opp);
         break;
       case 'venom':
@@ -1277,6 +1468,10 @@ class Fighter {
           case 'counter': return POSES.block;
           case 'counterStrike': return sampleKeys([[0, 'crouch'], [0.08, 'highkick'], [0.35, 'highkick'], [0.5, 'stance']], t);
           case 'tornado': return sampleKeys([[0, 'crouch'], [0.2, 'spinkick'], [0.45, 'push'], [0.6, 'stance']], t);
+          case 'roll': return t < 0.15 || t >= 0.75 ? POSES.crouch : POSES.duck;
+          case 'thorns': return sampleKeys([[0, 'crouch'], [0.18, 'slam'], [0.45, 'slam'], [0.55, 'stance']], t);
+          case 'flame': return sampleKeys([[0, 'crouch'], [0.15, 'push'], [0.75, 'push'], [0.9, 'stance']], t);
+          case 'sonic': return sampleKeys([[0, 'crouch'], [0.18, 'victory'], [0.4, 'victory'], [0.6, 'stance']], t);
           case 'venom': return sampleKeys([[0, 'crouch'], [0.16, 'cross'], [0.4, 'cross'], [0.55, 'stance']], t);
           case 'palm': return sampleKeys([[0, 'crouch'], [0.2, 'crouch'], [0.26, 'push'], [0.55, 'push'], [0.7, 'stance']], t);
           case 'meteor': return sampleKeys([[0, 'crouch'], [0.25, 'victory'], [0.8, 'victory'], [0.95, 'stance']], t);
@@ -1424,7 +1619,8 @@ class CPU {
       const inRange = (k === 'fireball' || k === 'ice') ? dist > 200 : k === 'dash' ? dist > 140 && dist < 520
         : k === 'spin' ? dist < 170 : k === 'slam' ? dist < 280 : k === 'venom' ? dist > 180
         : k === 'palm' ? dist < 240 : k === 'slash' ? dist > 120 && dist < 620 : k === 'barrage' ? dist < 170
-        : k === 'boom' ? dist > 150 && dist < 600 : k === 'counter' ? dist < 230 && opp.attacking : k === 'tornado' ? dist > 120 && dist < 700 : dist > 110;
+        : k === 'boom' ? dist > 150 && dist < 600 : k === 'counter' ? dist < 230 && opp.attacking : k === 'tornado' ? dist > 120 && dist < 700
+        : k === 'roll' ? dist < 420 : k === 'thorns' ? dist > 100 : k === 'flame' ? dist < 280 : k === 'sonic' ? dist < 520 : dist > 110;
       if (inRange && Math.random() < 0.25 + this.d.aggro * 0.5) { inp.specialP = true; this.cool = this.d.think; return inp; }
     }
 
@@ -1569,6 +1765,38 @@ function drawAccessory(s, look, f, t) {
       ctx.fillStyle = '#263238'; ctx.fillRect(r * 0.05, -r * 0.3, r * 1.0, 4); ctx.fillRect(r * 0.4, -r * 0.3, 3, r * 0.7);   // visor
       ctx.fillStyle = '#e53935'; ctx.beginPath();                                                                          // plume
       ctx.moveTo(-r * 0.2, -r - 2); ctx.quadraticCurveTo(-r * 1.2, -r - 20 + Math.sin(t * 6) * 3, -r * 1.9, -r * 0.2); ctx.quadraticCurveTo(-r * 0.9, -r - 6, -r * 0.2, -r - 2); ctx.fill();
+      break;
+    case 'mohawk':
+      ctx.fillStyle = look.accent; ctx.beginPath(); ctx.moveTo(-r * 0.8, -r * 0.5);
+      for (let i = 0; i <= 6; i++) { const a = Math.PI * (1.15 + i * 0.12), rr = i % 2 ? r + 16 : r + 2; ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+      ctx.lineTo(r * 0.55, -r * 0.75); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#e0e0e0'; ctx.beginPath(); ctx.arc(-r * 0.85, r * 0.15, 3, 0, Math.PI * 2); ctx.fill();          // earring
+      ctx.fillStyle = '#263238'; ctx.fillRect(r * 0.05, r * 0.55, r * 0.9, 3);                                             // stubble
+      break;
+    case 'flower':
+      ctx.strokeStyle = '#3e7b27'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(0, 0, r + 1, Math.PI * 1.05, Math.PI * 1.95); ctx.stroke();
+      for (const a of [1.2, 1.5, 1.8]) {
+        const fx = Math.cos(a * Math.PI) * (r + 2), fy = Math.sin(a * Math.PI) * (r + 2);
+        ctx.fillStyle = look.accent;
+        for (let k = 0; k < 5; k++) { const b = k * 1.2566 + t * 0.5; ctx.beginPath(); ctx.arc(fx + Math.cos(b) * 4.5, fy + Math.sin(b) * 4.5, 3.6, 0, Math.PI * 2); ctx.fill(); }
+        ctx.fillStyle = '#ffeb3b'; ctx.beginPath(); ctx.arc(fx, fy, 2.6, 0, Math.PI * 2); ctx.fill();
+      }
+      break;
+    case 'horns':
+      ctx.fillStyle = look.accent;
+      for (const k of [0, 1]) {
+        const bx = k ? r * 0.35 : -r * 0.25;
+        ctx.beginPath(); ctx.moveTo(bx - 5, -r * 0.8);
+        ctx.quadraticCurveTo(bx - 10, -r - 14, bx - 24, -r - 20);
+        ctx.quadraticCurveTo(bx - 4, -r - 8, bx + 5, -r * 0.85); ctx.closePath(); ctx.fill();
+      }
+      ctx.fillStyle = '#ffeb3b'; ctx.fillRect(r * 0.25, -r * 0.3, r * 0.5, 3);                                           // ember eyes
+      break;
+    case 'headphones':
+      ctx.strokeStyle = '#263238'; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(0, 0, r + 4, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke();
+      ctx.fillStyle = '#263238'; ctx.beginPath(); ctx.ellipse(-r * 0.15, 0, 7, 11, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.save(); ctx.fillStyle = look.accent; ctx.shadowColor = look.accent; ctx.shadowBlur = 8;
+      ctx.beginPath(); ctx.ellipse(-r * 0.15, 0, 3, 6, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
       break;
     case 'scarf':
       tails(look.accent, r * 0.9);
@@ -1870,8 +2098,8 @@ function peerSpoke(Peer, code) {
 }
 
 const STATES = ['idle', 'walk', 'crouch', 'block', 'attack', 'jump', 'special', 'hurt', 'down', 'lying', 'getup', 'recover', 'win'];
-const PROJ_KINDS = ['fireball', 'ice', 'wave', 'orb', 'spike', 'warn', 'venom', 'chi', 'star', 'boom', 'twister'];
-const PROJ_R = { fireball: 20, ice: 18, wave: 26, orb: 17, spike: 44, warn: 60, venom: 15, chi: 40, star: 18, boom: 22, twister: 44 };
+const PROJ_KINDS = ['fireball', 'ice', 'wave', 'orb', 'spike', 'warn', 'venom', 'chi', 'star', 'boom', 'twister', 'thorn', 'breath', 'sonic'];
+const PROJ_R = { fireball: 20, ice: 18, wave: 26, orb: 17, spike: 44, warn: 60, venom: 15, chi: 40, star: 18, boom: 22, twister: 44, thorn: 42, breath: 24, sonic: 36 };
 const r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100;
 
 const net = {
@@ -2479,6 +2707,9 @@ const game = {
     else if (kind === 'chi') { this.projs.push({ kind, owner, x: pt[0], y: pt[1], vx: dir * 420, r: 40, life: 0.42, t: 0, act: SP.chi }); sfx.fireball(); this.shake(5); }
     else if (kind === 'boom') { this.projs.push({ kind, owner, x: pt[0], y: pt[1], vx: dir * 940, ax: -dir * 1300, r: 22, life: 2.4, t: 0, act: SP.boom }); sfx.whoosh(); }
     else if (kind === 'twister') { this.projs.push({ kind, owner, x: pt[0], y: GROUND, vx: dir * 290, r: 44, life: 1.9, t: 0, act: SP.twister }); sfx.whoosh(); sfx.rumble(); }
+    else if (kind === 'thorn') this.projs.push({ kind, owner, x: pt[0], y: GROUND, vx: 0, r: 42, life: 0.95, delay: 0.45, t: 0, act: SP.thorn });
+    else if (kind === 'breath') { this.projs.push({ kind, owner, x: pt[0], y: pt[1], vx: dir * 720, r: 24, life: 0.42, t: 0, act: SP.breath }); if (owner.lastSeg % 2 === 0) sfx.fireball(); }
+    else if (kind === 'sonic') { this.projs.push({ kind, owner, x: pt[0], y: pt[1], vx: dir * 600, r: 36, life: 1.3, t: 0, act: SP.sonic }); if (dir > 0) { sfx.zap(); sfx.quake(); } }
     else if (kind === 'star') { this.projs.push({ kind, owner, x: pt[0], y: pt[1], vx: dir * 230, vy: 980, r: 18, life: 1.4, t: 0, act: SP.star }); sfx.ice(); }
   },
 
@@ -2507,17 +2738,19 @@ const game = {
       if (p.kind === 'ice' && Math.random() < 0.6) this.part({ x: p.x, y: p.y + (Math.random() - 0.5) * 20, vx: -p.vx * 0.1, vy: (Math.random() - 0.5) * 60, life: 0.4, color: '#e8fbff', shape: 'dot', r: 2.5, g: 120 });
       if (p.kind === 'orb' && Math.random() < 0.7) this.part({ x: p.x, y: p.y + (Math.random() - 0.5) * 16, vx: -p.vx * 0.12, vy: (Math.random() - 0.5) * 40, life: 0.4, color: Math.random() < 0.5 ? '#b44cff' : '#ff3cd2', shape: 'dot', r: 4, g: 0 });
       if (p.kind === 'warn') continue;
-      if (p.kind === 'spike') {
+      if (p.kind === 'spike' || p.kind === 'thorn') {
         if (p.t < p.delay) continue;
-        if (!p.erupted) { p.erupted = true; sfx.spike(); this.shake(6); this.sparks([p.x, GROUND - 10], 10, '#d68cff', 1); this.sparks([p.x, GROUND - 10], 10, '#d68cff', -1); }
+        const col = p.kind === 'thorn' ? '#8bc34a' : '#d68cff';
+        if (!p.erupted) { p.erupted = true; sfx.spike(); this.shake(6); this.sparks([p.x, GROUND - 10], 10, col, 1); this.sparks([p.x, GROUND - 10], 10, col, -1); }
         if (p.t > p.delay + 0.35) continue;
       }
+      if (p.kind === 'breath' && Math.random() < 0.7) this.part({ x: p.x, y: p.y + (Math.random() - 0.5) * 20, vx: p.vx * 0.2, vy: -60 - Math.random() * 60, life: 0.3, color: Math.random() < 0.5 ? '#ffb02e' : '#ff5a1f', shape: 'dot', r: 4 + Math.random() * 4, g: -200 });
       for (const d of this.fighters) {
         if (d === p.owner || d.out || !isFoe(p.owner, d) || p.dead || p.spent || d.downed || d.inv > 0) continue;
-        if ((p.kind === 'wave' || p.kind === 'chi' || p.kind === 'boom' || p.kind === 'twister') && (p.hits || []).includes(d)) continue;
+        if ((p.kind === 'wave' || p.kind === 'chi' || p.kind === 'boom' || p.kind === 'twister' || p.kind === 'sonic') && (p.hits || []).includes(d)) continue;
         if (p.kind === 'twister' && p.cd && p.cd.get(d) > p.t) continue;
         const s = d.skel, pt = [p.x, p.y];
-        const hit = p.kind === 'spike' ? Math.abs(p.x - d.x) < p.r && d.air < 70
+        const hit = p.kind === 'spike' || p.kind === 'thorn' ? Math.abs(p.x - d.x) < p.r && d.air < 70
           : p.kind === 'twister' ? Math.abs(p.x - d.x) < p.r && d.air < 220
           : p.kind === 'wave'
           ? Math.abs(p.x - d.x) < p.r + 18 && d.air < 35
@@ -2532,7 +2765,8 @@ const game = {
             if (n < 4) d.vx = p.vx;
             continue;
           }
-          if (p.kind === 'boom') { (p.hits = p.hits || []).push(d); d.takeHit(p.act, p.owner, pt, p.x - Math.sign(p.vx) * 40); continue; }
+          if (p.kind === 'boom' || p.kind === 'sonic') { (p.hits = p.hits || []).push(d); d.takeHit(p.act, p.owner, pt, p.x - Math.sign(p.vx) * 40); continue; }
+          if (p.kind === 'thorn') { p.spent = true; d.takeHit(p.act, p.owner, [d.x, GROUND - 50], p.x); d.vx = 0; continue; }
           if (p.kind === 'spike') p.spent = true;
           else if ((p.kind === 'wave' || p.kind === 'chi') && this.live().length > 2) (p.hits = p.hits || []).push(d);   // a shockwave rolls through crowds
           else p.dead = true;
@@ -2642,11 +2876,12 @@ const game = {
     video.pause(); video.classList.add('hidden');
     touchUI.classList.toggle('on', isTouch && !this.twoP);
     this.showGuide = false; this.paused = false;
-    const fx = this.stage.fx, FX_N = { snow: 80, petals: 34, embers: 50, bubbles: 40, sand: 70, rain: 120, leaves: 26 };
+    const fx = this.stage.fx, FX_N = { snow: 80, petals: 34, embers: 50, bubbles: 40, sand: 70, rain: 120, leaves: 26, fireflies: 28, stars: 40, feathers: 22 };
     this.flakes = fx ? Array.from({ length: FX_N[fx] || 40 }, () => ({ x: Math.random() * W, y: Math.random() * H, ph: Math.random() * 6,
-      r: fx === 'petals' || fx === 'leaves' ? 4 + Math.random() * 3 : fx === 'bubbles' ? 2 + Math.random() * 5 : 1 + Math.random() * 2.5,
+      r: fx === 'petals' || fx === 'leaves' || fx === 'feathers' ? 4 + Math.random() * 3 : fx === 'bubbles' ? 2 + Math.random() * 5 : fx === 'fireflies' ? 2 + Math.random() * 2 : 1 + Math.random() * 2.5,
       vx: fx === 'sand' ? 260 + Math.random() * 240 : fx === 'rain' ? -120 : 0,
       v: fx === 'rain' ? 900 + Math.random() * 300 : fx === 'sand' ? (Math.random() - 0.5) * 40
+        : fx === 'fireflies' ? (Math.random() - 0.5) * 30 : fx === 'stars' ? -(4 + Math.random() * 10) : fx === 'feathers' ? 25 + Math.random() * 30
         : (fx === 'embers' || fx === 'bubbles' ? -1 : 1) * (fx === 'petals' || fx === 'leaves' ? 40 + Math.random() * 40 : 30 + Math.random() * 60) })) : [];
     music.tr = this.stage.tr; music.bpm = this.stage.bpm;
     music.track = null; music.play(this.stage.track || 'fight');
@@ -3066,6 +3301,7 @@ const game = {
   specialKeyOf(f) {
     const c = this.ctrl[f.slot];
     if (!c || c.type !== 'kb') return null;
+    if (isTouch && c.scheme === SCHEMES.solo) return 'SP';
     return keyLabel((c.scheme === SCHEMES.p2 ? BIND.p2 : BIND.p1).special);
   },
 
@@ -3324,7 +3560,7 @@ const game = {
     const has = k => pressed.has(k), n = visibleStages().length;
     if (has('KeyA') || has('ArrowLeft') || anyPadPressed('left')) { this.stageSel = (this.stageSel + n - 1) % n; sfx.blip(); }
     if (has('KeyD') || has('ArrowRight') || anyPadPressed('right')) { this.stageSel = (this.stageSel + 1) % n; sfx.blip(); }
-    const per = n > 8 ? 5 : 4;
+    const per = stagePer(n);
     if ((has('KeyW') || has('ArrowUp') || anyPadPressed('up')) && this.stageSel >= per) { this.stageSel -= per; sfx.blip(); }
     if ((has('KeyS') || has('ArrowDown') || anyPadPressed('down')) && this.stageSel + per < n) { this.stageSel += per; sfx.blip(); }
     if (CONFIRM_KEYS.some(has) || anyPadPressed('punch')) { sfx.select(); this.startMatch(); }
@@ -3337,21 +3573,21 @@ const game = {
   updateFight(dt) {
     if (net.role) {
       // online: menus never freeze the fight for everyone else
-      const esc = pressed.has('Escape') || pressed.has('KeyP');
+      const esc = pressed.has('Escape') || pressed.has('KeyP') || pressed.has('T_pause');
       if (net.role === 'host' && this.phase === 'over' && this.phaseT > 1 && !this.paused) {
         if ([...CONFIRM_KEYS, 'T_punch'].some(k => pressed.has(k))) return net.startGame();
-        if (esc) return net.backToLobby();
+        if (esc || pressed.has('T_block')) return net.backToLobby();
       } else if (esc) { this.paused = !this.paused; this.showGuide = false; sfx.blip(); }
       if (pressed.has('Tab') && !this.paused) this.showGuide = !this.showGuide;
-      if (this.paused && pressed.has('KeyQ')) return net.leave();
+      if (this.paused && (pressed.has('KeyQ') || pressed.has('T_block'))) return net.leave();
       if (net.role === 'client') return this.updateNetClient(dt);
     } else {
-      if (pressed.has('Escape') || pressed.has('KeyP') || anyPadPressed('start')) {
+      if (pressed.has('Escape') || pressed.has('KeyP') || pressed.has('T_pause') || anyPadPressed('start')) {
         if (this.phase !== 'over') { this.paused = !this.paused; this.showGuide = false; music.duck(this.paused); sfx.blip(); }
       }
       if (pressed.has('Tab') && !this.paused) { this.showGuide = !this.showGuide; sfx.blip(); }
       if (this.paused) {
-        if (pressed.has('KeyQ')) this.toTitle();
+        if (pressed.has('KeyQ') || pressed.has('T_block')) this.toTitle();
         return;
       }
       if (this.showGuide) return;          // the guide overlay freezes the fight
@@ -3450,7 +3686,7 @@ const game = {
       }
     }
     for (const f of this.flakes) {
-      const sw = this.stage.fx === 'petals' || this.stage.fx === 'leaves' ? 60 : this.stage.fx === 'rain' ? 0 : 20;
+      const sw = this.stage.fx === 'petals' || this.stage.fx === 'leaves' || this.stage.fx === 'feathers' ? 60 : this.stage.fx === 'fireflies' ? 45 : this.stage.fx === 'rain' ? 0 : 20;
       f.y += f.v * dt; f.x += ((f.vx || 0) + Math.sin(this.t * 1.5 + f.ph) * sw) * dt;
       if (f.y > H + 10) { f.y = -8; f.x = Math.random() * (W + 200); } else if (f.y < -10) { f.y = H + 8; f.x = Math.random() * W; }
       if (f.x > W + 20) { f.x = -15; f.y = Math.random() * H; } else if (f.x < -40) f.x = W + 15;
@@ -3462,6 +3698,28 @@ const game = {
   // ----- draw -----
   draw() {
     ctx.clearRect(0, 0, W, H);
+    this.drawMain();
+    if (isTouch) this.drawTouchOverlay();
+  },
+
+  touchBack() {
+    const sc = this.screen;
+    if (sc === 'online') return net.view === 'code' || net.view === 'unavailable' || net.view === 'p2pwait';
+    return ['select', 'stage', 'rsetup', 'rselect', 'controls'].includes(sc);
+  },
+
+  drawTouchOverlay() {
+    if (this.touchBack()) {
+      ctx.fillStyle = 'rgba(14,9,22,.85)'; ctx.fillRect(14, 12, 150, 52);
+      ctx.strokeStyle = '#ffd23c'; ctx.lineWidth = 3; ctx.strokeRect(14, 12, 150, 52);
+      smallText('◀ BACK', 89, 38, 26, '#ffd23c');
+    }
+    const hint = { select: 'TAP A FIGHTER TO PICK', rselect: 'TAP A FIGHTER TO PICK', stage: 'TAP A STAGE TO FIGHT THERE',
+      rsetup: 'TAP A ROW TO CHANGE IT  ·  TAP START TO BEGIN', online: net.view === 'lobby' ? 'TAP A ROW TO CHANGE IT' : null }[this.screen];
+    if (hint) { ctx.fillStyle = 'rgba(14,9,22,.94)'; ctx.fillRect(0, H - 44, W, 44); smallText(hint, W / 2, H - 22, 22, '#ffd23c'); }
+  },
+
+  drawMain() {
     if (this.screen === 'loading') return this.drawLoading();
     if (this.screen === 'title') return this.drawTitle();
     if (this.screen === 'controls') return this.drawControls();
@@ -3483,7 +3741,7 @@ const game = {
     const me = sc.left, sp = line.sp;
     if (line.lineup) {
       const n = ROSTER.length, step = Math.min(180, 1080 / (n - 1)), x0 = W / 2 - step * (n - 1) / 2;
-      ROSTER.forEach((c, i) => drawPreview(c, false, x0 + i * step, 540, n > 6 ? 0.85 : 1.05, i < n / 2 ? 1 : -1, this.t + i * 0.3, c === me ? 'victory' : 'stance'));
+      ROSTER.forEach((c, i) => drawPreview(c, false, x0 + i * step, 540, n > 6 ? Math.min(0.85, step / 75) : 1.05, i < n / 2 ? 1 : -1, this.t + i * 0.3, c === me ? 'victory' : 'stance'));
     } else {
       if (me) drawPreview(me, false, 270, 545, 1.5, 1, this.t, sp === 'p' ? 'victory' : 'stance', { alpha: sp === 'p' || sp === 'n' ? 1 : 0.55 });
       if (right) {
@@ -3695,10 +3953,10 @@ const game = {
     ctx.fillStyle = 'rgba(10,6,16,.6)'; ctx.fillRect(0, 0, W, H);
     bigText('CHOOSE A STAGE', 54, 70, '#ffd23c', '#140f19');
     this.stageRects = [];
-    const list = visibleStages(), gap = 18, per = list.length > 8 ? 5 : 4, rows = Math.ceil(list.length / per), tw = per === 5 ? 214 : 250, th = tw * 9 / 16;
+    const list = visibleStages(), gap = 18, per = stagePer(list.length), rows = Math.ceil(list.length / per), tw = per === 6 ? 182 : per === 5 ? 214 : 250, th = tw * 9 / 16;
     list.forEach((st, i) => {
       const row = Math.floor(i / per), inRow = Math.min(per, list.length - row * per);
-      const x = (W - (tw * inRow + gap * (inRow - 1))) / 2 + (i % per) * (tw + gap), y = (rows > 1 ? 112 : 170) + row * (th + 52), sel = i === this.stageSel;
+      const x = (W - (tw * inRow + gap * (inRow - 1))) / 2 + (i % per) * (tw + gap), y = (rows > 1 ? 112 : 170) + row * (th + (per === 6 ? 46 : 52)), sel = i === this.stageSel;
       ctx.drawImage(st.bg, 40, 40, W, H, x, y, tw, th);
       if (!sel) { ctx.fillStyle = 'rgba(10,6,16,.45)'; ctx.fillRect(x, y, tw, th); }
       ctx.strokeStyle = sel ? '#ffd23c' : 'rgba(255,255,255,.3)'; ctx.lineWidth = sel ? 6 : 2;
@@ -3722,7 +3980,7 @@ const game = {
       bigText('VS', 64, 610, '#ff3c32', '#ffe65a');
       smallText(`${ROSTER[c1].name}`, 360, 640, 28, ROSTER[c1].color, 'left'); smallText(`${ROSTER[c2].name}`, 920, 640, 28, c1 === c2 ? ROSTER[c2].alt[0] : ROSTER[c2].color, 'right');
     }
-    smallText('← → ↑ ↓ choose · ENTER / Z / J fight! · ESC / X back', W / 2, 492, 20, '#ddd');
+    if (!isTouch) smallText('← → ↑ ↓ choose · ENTER / Z / J fight! · ESC / X back', W / 2, 492, 20, '#ddd');
   },
 
   drawFight() {
@@ -3784,6 +4042,9 @@ const game = {
         else if (fx === 'leaves') { ctx.fillStyle = f.ph > 3 ? '#4caf50' : '#8bc34a'; ctx.beginPath(); ctx.ellipse(f.x, f.y, f.r * 1.3, f.r * 0.55, this.t * 2 + f.ph, 0, Math.PI * 2); ctx.fill(); }
         else if (fx === 'rain') { ctx.strokeStyle = 'rgba(190,215,240,.55)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(f.x, f.y); ctx.lineTo(f.x - 3, f.y + 18); ctx.stroke(); }
         else if (fx === 'sand') { ctx.fillStyle = 'rgba(240,210,150,.7)'; ctx.fillRect(f.x, f.y, f.r * 3, f.r * 0.8); }
+        else if (fx === 'fireflies') { const a = 0.3 + 0.7 * Math.max(0, Math.sin(this.t * 2.5 + f.ph * 3)); ctx.fillStyle = `rgba(220,255,120,${a})`; ctx.shadowColor = '#d4ff6a'; ctx.shadowBlur = 10; ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2); ctx.fill(); ctx.shadowBlur = 0; }
+        else if (fx === 'stars') { const a = 0.3 + 0.7 * Math.abs(Math.sin(this.t * 1.6 + f.ph * 2)); ctx.fillStyle = `rgba(255,255,255,${a})`; ctx.fillRect(f.x, f.y, f.r, f.r); }
+        else if (fx === 'feathers') { ctx.fillStyle = 'rgba(255,255,255,.9)'; ctx.beginPath(); ctx.ellipse(f.x, f.y, f.r * 1.6, f.r * 0.5, Math.sin(this.t * 2 + f.ph) * 0.8, 0, Math.PI * 2); ctx.fill(); }
         else if (fx === 'bubbles') { ctx.strokeStyle = 'rgba(220,250,255,.7)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2); ctx.stroke(); }
         else { ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2); ctx.fill(); }
       }
@@ -3885,7 +4146,7 @@ const game = {
           : this.twoP || humans.length !== 1 ? `${champ.char.name}${this.mode === 'rumble' ? ` (${champ.tag})` : ''} WINS!` : champ === humans[0] ? 'YOU WIN!' : 'YOU LOSE';
         bigText(msg, msg.length > 14 ? 84 : 120, 250, '#ffffff', champ.look.dark, pt * 3);
       }
-      if (net.active) { if (pt > 1) smallText(net.role === 'host' ? 'ENTER: REMATCH   ·   ESC: BACK TO LOBBY' : 'WAITING FOR THE HOST…', W / 2, 350, 28, '#ffd23c', 'center', 0.6 + 0.4 * Math.sin(this.t * 4)); }
+      if (net.active) { if (pt > 1) smallText(net.role === 'host' ? (isTouch ? 'P: REMATCH   ·   B: BACK TO LOBBY' : 'ENTER: REMATCH   ·   ESC: BACK TO LOBBY') : 'WAITING FOR THE HOST…', W / 2, 350, 28, '#ffd23c', 'center', 0.6 + 0.4 * Math.sin(this.t * 4)); }
       else if (pt > 1) smallText(isTouch && !this.twoP ? 'P: REMATCH  ·  K: NEW FIGHTERS  ·  B: MENU' : 'ENTER: REMATCH   ·   S: NEW FIGHTERS   ·   ESC: MENU', W / 2, 350, 28, '#ffd23c', 'center', 0.6 + 0.4 * Math.sin(this.t * 4));
     }
 
@@ -3893,7 +4154,9 @@ const game = {
       ctx.save(); ctx.globalAlpha = this.phase === 'fight' ? Math.min(1, (4 - pt) / 0.5) : 1;
       this.drawKeyStrip(); ctx.restore();
     }
-    if (this.paused) this.drawGuide(net.role ? 'MENU (THE FIGHT GOES ON)' : 'PAUSED', net.role ? 'ESC / P: CLOSE   ·   Q: LEAVE THE ONLINE GAME' : 'ESC / P: RESUME   ·   Q: QUIT TO MENU');
+    if (this.paused) this.drawGuide(net.role ? 'MENU (THE FIGHT GOES ON)' : 'PAUSED', isTouch
+      ? (net.role ? 'II: CLOSE   ·   B: LEAVE THE ONLINE GAME' : 'II: RESUME   ·   B: QUIT TO MENU')
+      : (net.role ? 'ESC / P: CLOSE   ·   Q: LEAVE THE ONLINE GAME' : 'ESC / P: RESUME   ·   Q: QUIT TO MENU'));
     else if (this.showGuide) this.drawGuide('CONTROL GUIDE', 'TAB: CLOSE AND KEEP FIGHTING');
   },
 
@@ -3915,6 +4178,42 @@ const game = {
   },
 
   drawProj(p) {
+    if (p.kind === 'thorn') {
+      if (p.t < p.delay) {                                  // a green glow where the thorns will burst
+        const u = p.t / p.delay, pulse = 0.5 + 0.5 * Math.sin(p.t * 30);
+        ctx.save(); ctx.shadowColor = '#8bc34a'; ctx.shadowBlur = 14;
+        ctx.fillStyle = `rgba(120,200,60,${0.25 + 0.35 * pulse})`;
+        ctx.beginPath(); ctx.ellipse(p.x, GROUND + 2, p.r * (0.6 + u * 0.4), 10, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+        return;
+      }
+      const a = p.t - p.delay, grow = clamp(a / 0.08, 0, 1), fade = clamp(p.life / 0.3, 0, 1);
+      ctx.save(); ctx.globalAlpha = fade;
+      [[-28, 60], [-12, 95], [4, 120], [18, 90], [32, 58]].forEach(([dx, h], i) => {
+        const hh = h * grow;
+        ctx.strokeStyle = i % 2 ? '#2e6b1e' : '#4e8f2a'; ctx.lineWidth = 9; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(p.x + dx, GROUND); ctx.quadraticCurveTo(p.x + dx + (i - 2) * 10, GROUND - hh * 0.6, p.x + dx + (i - 2) * 4, GROUND - hh); ctx.stroke();
+        ctx.fillStyle = '#ff80ab'; ctx.beginPath(); ctx.arc(p.x + dx + (i - 2) * 4, GROUND - hh, 5 * grow, 0, Math.PI * 2); ctx.fill();
+      });
+      ctx.restore(); return;
+    }
+    if (p.kind === 'breath') {
+      const u = clamp(p.t / 0.42, 0, 1), r = 14 + u * 34;
+      ctx.save(); ctx.globalAlpha = 1 - u * 0.7;
+      for (const [k, col] of [[1, 'rgba(255,90,31,.55)'], [0.65, 'rgba(255,176,46,.8)'], [0.3, 'rgba(255,240,180,.95)']]) {
+        ctx.fillStyle = col; ctx.beginPath(); ctx.arc(p.x, p.y, r * k, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore(); return;
+    }
+    if (p.kind === 'sonic') {
+      const dir = Math.sign(p.vx) || 1, fade = clamp(p.life / 0.3, 0, 1);
+      ctx.save(); ctx.globalAlpha = fade; ctx.lineCap = 'round'; ctx.shadowColor = '#00e5ff'; ctx.shadowBlur = 12;
+      for (let i = 0; i < 3; i++) {
+        const rr = 26 + i * 16 + Math.sin(p.t * 20 + i) * 3;
+        ctx.strokeStyle = i === 1 ? '#ffffff' : '#00e5ff'; ctx.lineWidth = 6 - i * 1.5;
+        ctx.beginPath(); ctx.arc(p.x - dir * i * 18, p.y, rr, -0.9 + (dir < 0 ? Math.PI : 0), 0.9 + (dir < 0 ? Math.PI : 0)); ctx.stroke();
+      }
+      ctx.restore(); return;
+    }
     if (p.kind === 'boom') {
       ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.t * 22);
       ctx.strokeStyle = '#3b2a12'; ctx.lineWidth = 11; ctx.lineCap = 'round';
@@ -4061,6 +4360,11 @@ const game = {
   },
 
   drawKeyStrip() {
+    if (isTouch && !this.twoP && !(this.mode === 'rumble' && this.rumble.p2 && !net.role)) {
+      ctx.fillStyle = 'rgba(14,9,22,.72)'; ctx.fillRect(W / 2 - 430, 150, 860, 40);
+      smallText('◀ ▶ move · ▲ jump · ▼ crouch · P punch · K kick · B block · SP special · II pause', W / 2, 170, 20, '#fff');
+      return;
+    }
     const strip = p => { const k = a => keyLabel(BIND[p][a]);
       return `${k('left')} ${k('right')} move · ${k('up')} jump · ${k('down')} crouch · ${k('punch')} punch · ${k('kick')} kick · ${k('block')} block · ${k('special')} special`; };
     const lines = this.twoP || (this.mode === 'rumble' && this.rumble.p2 && !net.role)
@@ -4098,7 +4402,7 @@ const game = {
       const mfill = mw * f.meter / 100;
       ctx.fillStyle = full ? (Math.floor(this.t * 8) % 2 ? '#fff' : '#ffd23c') : '#c99a1a';
       ctx.fillRect(right ? mx + mw - mfill : mx, my, mfill, 10);
-      const label = full ? (this.twoP || !right ? `SPECIAL READY  [${keyLabel(BIND[right ? 'p2' : 'p1'].special)}]` : 'SPECIAL READY') : 'SPECIAL';
+      const label = full ? (this.twoP || !right ? `SPECIAL READY  [${isTouch && !this.twoP ? 'SP' : keyLabel(BIND[right ? 'p2' : 'p1'].special)}]` : 'SPECIAL READY') : 'SPECIAL';
       smallText(label, right ? mx - 10 : mx + mw + 10, my + 5, 15, full ? '#ffd23c' : '#c9b8d6', right ? 'right' : 'left');
     });
     ctx.fillStyle = '#140f19'; ctx.fillRect(W / 2 - 38, 18, 76, 52);
@@ -4199,6 +4503,7 @@ canvas.addEventListener('pointerdown', e => {
   const x = (e.clientX - r.left) * W / r.width, y = (e.clientY - r.top) * H / r.height;
   const inside = ([rx, ry, rw, rh]) => x >= rx && x <= rx + rw && y >= ry && y <= ry + rh;
   if (game.screen === 'loading') return game.toTitle();
+  if (isTouch && game.touchBack() && inside([14, 12, 150, 52])) { pressed.add('Escape'); sfx.blip(); return; }
   if (game.screen === 'controls') return game.clickControls(x, y);
   if (game.screen === 'title') {
     game.menuRects.forEach((rc, i) => { if (inside(rc)) { game.menuSel = i; game.choose(i); } });
@@ -4249,6 +4554,7 @@ canvas.addEventListener('pointerdown', e => {
     return;
   }
   if (game.screen === 'fight' && game.phase === 'over' && game.phaseT > 1) {
+    if (net.role) { if (net.role === 'host') net.startGame(); return; }
     if (game.mode !== 'story') return game.startMatch();
     if (game.champ === game.p1) return game.storyWon();
     game.story.continues++; game.startStoryFight(game.story.chapter);

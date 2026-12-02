@@ -2,30 +2,51 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#000000">
 <title>Stickman Showdown</title>
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; touch-action: none;
-    -webkit-user-select: none; user-select: none; font-family: Impact, "Arial Black", sans-serif; }
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+    font-family: Impact, "Arial Black", sans-serif; }
   #wrap { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
   #stage { position: relative; width: min(100vw, calc(100vh * 16 / 9)); aspect-ratio: 16 / 9; background: #140d1c; }
   #stage video, #stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
   #stage video { object-fit: cover; transition: filter .6s ease; }
   #stage video.dim { filter: brightness(.38) blur(3px) saturate(1.2); }
   #stage video.hidden { visibility: hidden; }
-  #touch { position: absolute; inset: auto 0 0 0; display: none; justify-content: space-between;
-    padding: 0 2.5% 2.5%; pointer-events: none; }
+
+  /* ---- touch controls: sized from the screen so every button always fits ---- */
+  :root { --b: clamp(42px, 11.5vmin, 74px); --g: clamp(5px, 1.4vmin, 10px); }
+  #touch { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; display: none;
+    justify-content: space-between; align-items: flex-end; pointer-events: none;
+    padding: 0 max(2.5vw, env(safe-area-inset-right)) max(2.5vh, calc(env(safe-area-inset-bottom) + 6px)) max(2.5vw, env(safe-area-inset-left)); }
   #touch.on { display: flex; }
-  .pad { display: grid; gap: 8px; pointer-events: auto; }
-  .pad.dir { grid-template-columns: repeat(3, 56px); grid-template-rows: repeat(2, 56px); }
-  .pad.act { grid-template-columns: repeat(4, 64px); grid-template-rows: 64px; align-self: end; }
-  .pad button { border: 2px solid rgba(255,255,255,.5); border-radius: 50%; background: rgba(20,15,30,.45);
-    color: #fff; font: 20px Impact, "Arial Black", sans-serif; touch-action: none; }
-  .pad button.down { background: rgba(255,220,80,.55); }
+  .pad { display: grid; gap: var(--g); pointer-events: auto; }
+  .pad.dir { grid-template-columns: repeat(3, var(--b)); grid-template-rows: repeat(2, var(--b)); }
+  .pad.act { grid-template-columns: repeat(2, var(--b)); grid-template-rows: repeat(2, var(--b)); }
+  .pad.mid { grid-template-columns: calc(var(--b) * .8); align-self: flex-end; }
+  .pad button { width: 100%; height: 100%; padding: 0; border: 2px solid rgba(255,255,255,.55); border-radius: 50%;
+    background: rgba(20,15,30,.5); color: #fff; font: calc(var(--b) * .32) Impact, "Arial Black", sans-serif; touch-action: none; }
+  .pad button.down { background: rgba(255,220,80,.6); }
   .pad.dir [data-k="T_up"] { grid-column: 2; grid-row: 1; }
   .pad.dir [data-k="T_left"] { grid-column: 1; grid-row: 2; }
   .pad.dir [data-k="T_down"] { grid-column: 2; grid-row: 2; }
   .pad.dir [data-k="T_right"] { grid-column: 3; grid-row: 2; }
+  .pad.act [data-k="T_block"] { grid-column: 1; grid-row: 1; }
+  .pad.act [data-k="T_special"] { grid-column: 2; grid-row: 1; background: rgba(160,110,10,.55); border-color: #ffd23c; color: #ffd23c; }
+  .pad.act [data-k="T_punch"] { grid-column: 1; grid-row: 2; }
+  .pad.act [data-k="T_kick"] { grid-column: 2; grid-row: 2; }
+  .pad.mid button { height: calc(var(--b) * .8); border-radius: 30%; font-size: calc(var(--b) * .28); }
+
+  /* phone held upright: game on top, controls in the free space underneath */
+  @media (orientation: portrait) and (pointer: coarse) {
+    :root { --b: clamp(46px, 15vw, 84px); }
+    #wrap { align-items: flex-start; padding-top: max(3vh, env(safe-area-inset-top)); }
+    #touch { padding-bottom: max(5vh, calc(env(safe-area-inset-bottom) + 12px)); }
+  }
 </style>
 </head>
 <body>
@@ -33,15 +54,19 @@
   <div id="stage">
     <video id="intro" src="intro.mp4" muted playsinline preload="auto"></video>
     <canvas id="game" width="1280" height="720"></canvas>
-    <div id="touch">
-      <div class="pad dir">
-        <button data-k="T_up">▲</button><button data-k="T_left">◀</button>
-        <button data-k="T_down">▼</button><button data-k="T_right">▶</button>
-      </div>
-      <div class="pad act">
-        <button data-k="T_punch">P</button><button data-k="T_kick">K</button><button data-k="T_block">B</button><button data-k="T_special">SP</button>
-      </div>
-    </div>
+  </div>
+</div>
+<div id="touch">
+  <div class="pad dir">
+    <button data-k="T_up">▲</button><button data-k="T_left">◀</button>
+    <button data-k="T_down">▼</button><button data-k="T_right">▶</button>
+  </div>
+  <div class="pad mid">
+    <button data-k="T_pause">II</button>
+  </div>
+  <div class="pad act">
+    <button data-k="T_block">B</button><button data-k="T_special">SP</button>
+    <button data-k="T_punch">P</button><button data-k="T_kick">K</button>
   </div>
 </div>
 <script src="game.js"></script>
