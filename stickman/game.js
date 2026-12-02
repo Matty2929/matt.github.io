@@ -2834,7 +2834,10 @@ function netHook(obj, name, enc) {
 }
 for (const k of Object.keys(sfx)) netHook(sfx, k, a => ['s', k, typeof a === 'number' ? Math.round(a) : 0]);
 
-const MENU = ['STORY MODE', '1 PLAYER VS CPU', '2 PLAYERS', 'ROYAL RUMBLE', 'SURVIVAL', 'TRAINING', 'ONLINE', 'VS DIFFICULTY', 'CONTROLS'];
+const MENU = ['STORY MODE', 'ARCADE', 'TOURNAMENT', '1 PLAYER VS CPU', '2 PLAYERS', 'ROYAL RUMBLE', 'SURVIVAL', 'TRAINING', 'ONLINE', 'VS DIFFICULTY', 'CONTROLS'];
+const SOLO_PICK = ['story', 'survival', 'arcade', 'tourney'];
+const ARC_DIFF = ['EASY', 'EASY', 'NORMAL', 'NORMAL', 'HARD', 'HARD'], ARC_N = ARC_DIFF.length + 1;   // 6 fighters, then the boss
+const TOUR_ROUNDS = ['QUARTERFINAL', 'SEMIFINAL', 'FINAL'];
 const MENU_I = Object.fromEntries(MENU.map((m, i) => [m, i]));
 const DIFF_NAMES = Object.keys(DIFFS);
 const CARD = { x0: 65, y: 100, h: 232, gap: 9 };
@@ -3497,6 +3500,8 @@ const game = {
     const champ = this.fighters.find(f => f.wins >= this.roundsToWin);
     if (champ) {
       this.phase = 'over'; this.phaseT = 0; this.champ = champ;
+      if (this.mode === 'arcade') this.arcadeResult(champ);
+      if (this.mode === 'tourney') this.tourneyResult(champ);
       if (champ.canAct || champ.state === 'win') champ.state = 'win';
       music.play(null); music.duck(false);
       music.jingle(this.twoP || this.isHumanHere(champ) || !this.fighters.some(f => this.isHumanHere(f)));
@@ -3505,6 +3510,144 @@ const game = {
     } else {
       this.round++; this.startRound();
     }
+  },
+
+  // ----- arcade: 6 fighters in a row, then the VOID KING; score points -----
+  startArcade(c) {
+    this.mode = 'arcade'; this.twoP = false;
+    const others = ROSTER.map((_, i) => i).filter(i => i !== c).sort(() => Math.random() - 0.5);
+    this.arc = { char: c, fight: 0, opps: others.slice(0, ARC_DIFF.length), score: 0, cont: 0, gain: 0, done: false };
+    this.arcadeFight();
+  },
+  arcadeFight() {
+    const a = this.arc, i = a.fight, me = { char: ROSTER[a.char], tag: 'YOU', ctrl: { type: 'kb', scheme: SCHEMES.solo } };
+    a.gain = 0;
+    if (i >= ARC_DIFF.length) {
+      this.roundsToWin = 1;
+      this.setFighters([me, { char: BOSS, tag: 'BOSS', ctrl: { type: 'cpu', ai: new BossAI() } }]);
+      this.stage = VOID_STAGE;
+    } else {
+      this.roundsToWin = 2;
+      const stages = STAGES.filter(st => !st.secret);
+      this.stage = stages[Math.floor(Math.random() * stages.length)];
+      this.setFighters([me, { char: ROSTER[a.opps[i]], tag: `${ARC_DIFF[i]}`, ctrl: { type: 'cpu', ai: new CPU(ARC_DIFF[i]) } }]);
+    }
+    this.beginFight();
+  },
+  arcadeResult(champ) {
+    const a = this.arc, me = this.p1;
+    if (champ !== me) return;
+    a.gain = 1000 * (a.fight + 1) + Math.round(me.hp) * 10 + Math.ceil(this.timer) * 10 + (this.perfect ? 3000 : 0) + (this.p2.boss ? 10000 : 0);
+    a.score += a.gain; a.fight++;
+    if (a.fight >= ARC_N) {
+      a.done = true;
+      a.newBest = a.score > (save.arcBest || 0);
+      if (a.newBest) { save.arcBest = a.score; writeSave(save); }
+    }
+  },
+  arcadeGiveUp() {
+    const a = this.arc;
+    if (a && a.score > (save.arcBest || 0)) { save.arcBest = a.score; writeSave(save); }
+    this.toTitle();
+  },
+
+  // ----- tournament: an 8-fighter bracket; your matches are fought, the others decided off-screen -----
+  startTourney(c) {
+    this.mode = 'tourney'; this.twoP = false;
+    const field = [c, ...ROSTER.map((_, i) => i).filter(i => i !== c).sort(() => Math.random() - 0.5).slice(0, 7)].sort(() => Math.random() - 0.5);
+    this.tour = { char: c, r: 0, rounds: [field, [], [], []], out: false, champ: -1, lastWon: null };
+    this.openBracket();
+  },
+  openBracket() { this.screen = 'bracket'; this.paused = false; this.showVideo(); music.tr = 0; music.play('title'); },
+  // the CPU-only matches of a round: a coin flip each
+  tourneySimRound(r) {
+    const T = this.tour, list = T.rounds[r];
+    for (let k = 0; k < list.length / 2; k++) {
+      if (T.rounds[r + 1][k] !== undefined) continue;
+      const a = list[2 * k], b = list[2 * k + 1];
+      if (a === T.char || b === T.char) continue;
+      T.rounds[r + 1][k] = Math.random() < 0.5 ? a : b;
+    }
+  },
+  tourneyFight() {
+    const T = this.tour, list = T.rounds[T.r], i = list.indexOf(T.char), opp = list[i ^ 1];
+    this.tourneySimRound(T.r);
+    const diff = DIFF_NAMES[Math.min(2, Math.max(0, this.diff - 1 + T.r))];
+    const stages = STAGES.filter(st => !st.secret);
+    this.stage = stages[Math.floor(Math.random() * stages.length)];
+    this.roundsToWin = 2;
+    this.setFighters([
+      { char: ROSTER[T.char], tag: 'YOU', ctrl: { type: 'kb', scheme: SCHEMES.solo } },
+      { char: ROSTER[opp], tag: `${TOUR_ROUNDS[T.r]} · ${diff}`, ctrl: { type: 'cpu', ai: new CPU(diff) } },
+    ]);
+    this.beginFight();
+  },
+  tourneyResult(champ) {
+    const T = this.tour, list = T.rounds[T.r], i = list.indexOf(T.char), won = champ === this.p1;
+    T.rounds[T.r + 1][i >> 1] = won ? T.char : list[i ^ 1];
+    T.lastWon = won;
+    if (!won) {
+      T.out = true;
+      for (let r = T.r; r < 3; r++) this.tourneySimRound(r);      // the rest of the bracket plays out without you
+      T.champ = T.rounds[3][0];
+    } else if (T.r === 2) {
+      T.champ = T.char; save.tourWins = (save.tourWins || 0) + 1; writeSave(save);
+    } else T.r++;
+  },
+  updateBracket() {
+    const ok = [...CONFIRM_KEYS, 'T_punch'].some(k => pressed.has(k));
+    if (pressed.has('Escape') || pressed.has('KeyX')) return this.toTitle();
+    if (ok) this.bracketGo();
+  },
+  bracketGo() {
+    const T = this.tour;
+    sfx.select();
+    if (T.out || T.champ >= 0) return this.toTitle();
+    this.tourneyFight();
+  },
+  drawBracket() {
+    const T = this.tour;
+    ctx.fillStyle = 'rgba(10,6,16,.7)'; ctx.fillRect(0, 0, W, H);
+    bigText('TOURNAMENT', 60, 58, '#90caf9', '#140f19');
+    const bw = 210, bh = 40, cols = [70, 360, 650, 950];
+    const ys = [[...Array(8).keys()].map(k => 132 + k * 58)];
+    for (let r = 1; r < 4; r++) ys.push(ys[r - 1].filter((_, k) => k % 2 === 0).map((y, k) => (ys[r - 1][2 * k] + ys[r - 1][2 * k + 1]) / 2));
+    ['QUARTERFINALS', 'SEMIFINALS', 'FINAL', 'CHAMPION'].forEach((t, r) => smallText(t, cols[r] + bw / 2, 104, 16, '#c9b8d6'));
+    for (let r = 0; r < 4; r++) {
+      const n = 8 >> r;
+      for (let k = 0; k < n; k++) {
+        const x = cols[r], y = ys[r][k], c = T.rounds[r][k];
+        if (r < 3) {                               // bracket lines to the next round
+          const nx = cols[r + 1], ny = ys[r + 1][k >> 1], win = T.rounds[r + 1][k >> 1];
+          ctx.strokeStyle = c !== undefined && win === c ? '#ffd23c' : 'rgba(255,255,255,.25)'; ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.moveTo(x + bw, y); ctx.lineTo(x + bw + 20, y); ctx.lineTo(x + bw + 20, ny); ctx.lineTo(nx, ny); ctx.stroke();
+        }
+        const me = c === T.char, lost = c !== undefined && r < 3 && T.rounds[r + 1][k >> 1] !== undefined && T.rounds[r + 1][k >> 1] !== c;
+        ctx.fillStyle = me ? 'rgba(45,120,240,.85)' : 'rgba(14,9,22,.9)'; ctx.fillRect(x, y - bh / 2, bw, bh);
+        ctx.strokeStyle = r === 3 && c !== undefined ? '#ffd23c' : me ? '#7fb8ff' : 'rgba(255,255,255,.3)'; ctx.lineWidth = 2; ctx.strokeRect(x, y - bh / 2, bw, bh);
+        if (c === undefined) { smallText('?', x + bw / 2, y, 20, '#776a80'); continue; }
+        const ch = ROSTER[c];
+        ctx.globalAlpha = lost ? 0.4 : 1;
+        ctx.fillStyle = ch.color; ctx.beginPath(); ctx.arc(x + 22, y, 11, 0, Math.PI * 2); ctx.fill();
+        smallText(ch.name + (me ? '  (YOU)' : ''), x + 42, y, 18, lost ? '#999' : '#fff', 'left');
+        ctx.globalAlpha = 1;
+      }
+    }
+    // trophy above the champion box
+    const tx = cols[3] + bw / 2, ty = ys[3][0] - 90;
+    ctx.fillStyle = T.champ >= 0 ? '#ffd23c' : 'rgba(255,210,60,.3)';
+    ctx.beginPath(); ctx.moveTo(tx - 34, ty - 30); ctx.lineTo(tx + 34, ty - 30); ctx.quadraticCurveTo(tx + 32, ty + 14, tx, ty + 20); ctx.quadraticCurveTo(tx - 32, ty + 14, tx - 34, ty - 30); ctx.fill();
+    ctx.fillRect(tx - 6, ty + 18, 12, 22); ctx.fillRect(tx - 24, ty + 38, 48, 10);
+    ctx.lineWidth = 6; ctx.strokeStyle = ctx.fillStyle;
+    ctx.beginPath(); ctx.arc(tx - 36, ty - 14, 13, Math.PI * 0.5, Math.PI * 1.5); ctx.stroke();
+    ctx.beginPath(); ctx.arc(tx + 36, ty - 14, 13, -Math.PI * 0.5, Math.PI * 0.5); ctx.stroke();
+    // what happens next
+    let msg, col = '#ffd23c';
+    if (T.champ === T.char) { msg = 'YOU WON THE TOURNAMENT!  🏆'; col = '#7dff8a'; }
+    else if (T.out) msg = `OUT IN THE ${TOUR_ROUNDS[T.r]}  ·  ${ROSTER[T.champ].name} WINS THE CUP`;
+    else { const l = T.rounds[T.r], o = l[l.indexOf(T.char) ^ 1]; msg = `NEXT: ${TOUR_ROUNDS[T.r]} VS ${ROSTER[o].name}`; }
+    bigText(msg, 34, 640, col, '#140f19');
+    smallText(T.out || T.champ >= 0 ? (isTouch ? 'TAP TO RETURN TO THE MENU' : 'ENTER: BACK TO MENU') : (isTouch ? 'TAP TO FIGHT  ·  BACK: QUIT' : 'ENTER: FIGHT   ·   ESC: QUIT'), W / 2, 686, 20, '#ddd', 'center', 0.6 + 0.4 * Math.sin(this.t * 4));
   },
 
   // ----- survival: one CPU after another, health carries over -----
@@ -3794,6 +3937,7 @@ const game = {
     if (this.screen === 'online') return net.updateScreen(dt);
     if (this.screen === 'rsetup') return this.updateRumbleSetup();
     if (this.screen === 'rselect') return this.updateRumbleSelect(dt);
+    if (this.screen === 'bracket') return this.updateBracket();
     this.updateFight(dt);
     if (net.role === 'host' && this.screen === 'fight' && net.game) net.sendSnapshot();
   },
@@ -3822,6 +3966,8 @@ const game = {
     else if (m === '2 PLAYERS') this.openSelect(true);
     else if (m === 'ROYAL RUMBLE') this.openRumble();
     else if (m === 'SURVIVAL') this.openSelect(false, 'survival');
+    else if (m === 'ARCADE') this.openSelect(false, 'arcade');
+    else if (m === 'TOURNAMENT') this.openSelect(false, 'tourney');
     else if (m === 'TRAINING') this.openSelect(false, 'training');
     else if (m === 'ONLINE') net.open();
     else if (m === 'VS DIFFICULTY') this.diff = (this.diff + 1) % 3;
@@ -3932,12 +4078,12 @@ const game = {
       const p1U = has('KeyW') || (!this.twoP && has('ArrowUp')), p1D = has('KeyS') || (!this.twoP && has('ArrowDown'));
       if (p1U || p1D) { s.c[0] = selectRow(s.c[0], p1U ? -1 : 1); sfx.blip(); }
       if (p1OK) { s.lock[0] = true; sfx.lock(); if (!this.twoP) { s.roll = 0.9; s.rollT = 0; } }
-      if (this.mode === 'story' || this.mode === 'survival') { if (p1OK) s.doneT = 0; }
+      if (SOLO_PICK.includes(this.mode)) { if (p1OK) s.doneT = 0; }
       if (this.mode !== 'story' && p1Back && !(this.twoP && s.lock[1])) { this.toTitle(); return; }
     } else if (p1Back) { s.lock[0] = false; s.doneT = 0; if (!this.twoP) s.lock[1] = false; sfx.blip(); }
 
-    if (this.mode === 'story' || this.mode === 'survival') {
-      if (s.lock[0]) { s.doneT += dt; if (s.doneT > 0.7) { if (this.mode === 'story') this.startStory(s.c[0]); else this.startSurvival(s.c[0]); } }
+    if (SOLO_PICK.includes(this.mode)) {
+      if (s.lock[0]) { s.doneT += dt; if (s.doneT > 0.7) ({ story: () => this.startStory(s.c[0]), survival: () => this.startSurvival(s.c[0]), arcade: () => this.startArcade(s.c[0]), tourney: () => this.startTourney(s.c[0]) })[this.mode](); }
       return;
     }
     if (this.twoP) {
@@ -4004,6 +4150,19 @@ const game = {
         if (ok) { this.story.continues++; return this.startStoryFight(this.story.chapter); }
         if (pressed.has('Escape') || pressed.has('KeyQ') || pressed.has('T_block')) return this.toTitle();
       }
+    } else if (this.phase === 'over' && this.phaseT > 1 && this.mode === 'arcade') {
+      const ok = [...CONFIRM_KEYS, 'T_punch'].some(k => pressed.has(k)), a = this.arc;
+      if (this.champ === this.p1) {
+        if (a.done) { if (ok) return this.toTitle(); }
+        else if (ok || this.phaseT > 3.2) return this.arcadeFight();
+      } else {
+        if (ok) { a.cont++; a.score = Math.floor(a.score * 0.75); return this.arcadeFight(); }   // continuing costs a quarter of your score
+        if (pressed.has('Escape') || pressed.has('KeyQ') || pressed.has('T_block')) return this.arcadeGiveUp();
+      }
+    } else if (this.phase === 'over' && this.phaseT > 1 && this.mode === 'tourney') {
+      const ok = [...CONFIRM_KEYS, 'T_punch'].some(k => pressed.has(k));
+      if (ok || (this.champ === this.p1 && this.phaseT > 2.6)) return this.openBracket();
+      if (pressed.has('Escape') || pressed.has('KeyQ') || pressed.has('T_block')) return this.toTitle();
     } else if (this.phase === 'over' && this.phaseT > 1 && this.mode === 'survival') {
       const ok = [...CONFIRM_KEYS, 'T_punch'].some(k => pressed.has(k));
       if (this.champ === this.p1) { if (ok || this.phaseT > 2.6) return this.survivalFight(); }
@@ -4119,7 +4278,7 @@ const game = {
   touchBack() {
     const sc = this.screen;
     if (sc === 'online') return net.view === 'code' || net.view === 'unavailable' || net.view === 'p2pwait';
-    return ['select', 'stage', 'rsetup', 'rselect', 'controls'].includes(sc);
+    return ['select', 'stage', 'rsetup', 'rselect', 'controls', 'bracket'].includes(sc);
   },
 
   // touch music button: top-right on every menu, and on the pause screen during a fight
@@ -4156,6 +4315,7 @@ const game = {
     if (this.screen === 'online') return net.drawScreen();
     if (this.screen === 'rsetup') return this.drawRumbleSetup();
     if (this.screen === 'rselect') return this.drawRumbleSelect();
+    if (this.screen === 'bracket') return this.drawBracket();
     this.drawFight();
   },
 
@@ -4237,13 +4397,14 @@ const game = {
     bigText('SHOWDOWN', 96, 182, '#ffffff', '#1d3c8f');
     this.menuRects = [];
     MENU.forEach((m, i) => {
-      const y = 240 + i * 34, sel = i === this.menuSel;
+      const y = 246 + i * 29, sel = i === this.menuSel;
       const label = m === 'VS DIFFICULTY' ? `VS DIFFICULTY:  ◀ ${DIFF_NAMES[this.diff]} ▶` : m === 'STORY MODE' && save.cleared.length ? 'STORY MODE  ★'
-        : m === 'SURVIVAL' && save.survBest ? `SURVIVAL  (BEST ${save.survBest})` : m;
-      const col = { 'STORY MODE': '#ffb3f0', 'ROYAL RUMBLE': '#ffb27a', 'SURVIVAL': '#ff8a80', 'TRAINING': '#b9f6ca', 'ONLINE': '#7fe9ff' }[m] || '#ffffff';
-      if (sel) { ctx.fillStyle = 'rgba(255,210,60,.18)'; ctx.fillRect(W / 2 - 280, y - 16, 560, 32); }
-      bigText(label, sel ? 30 : 25, y, sel ? '#ffd23c' : col, '#140f19');
-      this.menuRects.push([W / 2 - 280, y - 16, 560, 32]);
+        : m === 'SURVIVAL' && save.survBest ? `SURVIVAL  (BEST ${save.survBest})` : m === 'ARCADE' && save.arcBest ? `ARCADE  (BEST ${save.arcBest})`
+        : m === 'TOURNAMENT' && save.tourWins ? `TOURNAMENT  (${save.tourWins} 🏆)` : m;
+      const col = { 'STORY MODE': '#ffb3f0', 'ARCADE': '#ffe082', 'TOURNAMENT': '#90caf9', 'ROYAL RUMBLE': '#ffb27a', 'SURVIVAL': '#ff8a80', 'TRAINING': '#b9f6ca', 'ONLINE': '#7fe9ff' }[m] || '#ffffff';
+      if (sel) { ctx.fillStyle = 'rgba(255,210,60,.18)'; ctx.fillRect(W / 2 - 280, y - 14, 560, 28); }
+      bigText(label, sel ? 27 : 23, y, sel ? '#ffd23c' : col, '#140f19');
+      this.menuRects.push([W / 2 - 280, y - 14, 560, 28]);
     });
     const badge = save.cleared.length ? `★ Story cleared with ${save.cleared.join(', ')}   ·   ` : '';
     smallText(`${badge}↑ ↓ choose · ENTER select · click / tap   ·   M sound · N music`, W / 2, 568 + 4, 18, '#ddd');
@@ -4338,6 +4499,20 @@ const game = {
       smallText(`${STORY.chapters.length} CHAPTERS + BOSS`, x + 300, y + 200, 20, '#ffd23c', 'left');
       smallText('Lose a fight? Continue as often as you like.', x + 300, y + 232, 15, '#c9b8d6', 'left');
       smallText('A D W S choose · Z / ENTER start story · X / ESC back', W / 2, 690, 19, '#ddd');
+      return;
+    }
+    if (this.mode === 'arcade' || this.mode === 'tourney') {
+      const arc = this.mode === 'arcade';
+      cursor(0, s.c[0], '#2d78f0', 'YOU', s.lock[0], 0);
+      this.drawInfo(0, 65, 352, 565, 300);
+      const x = 650, y = 352, w = 565, h = 300;
+      panel(x, y, w, h, arc ? '#ffca28' : '#42a5f5');
+      smallText(arc ? 'ARCADE' : 'TOURNAMENT', x + w / 2, y + 44, 38, arc ? '#ffe082' : '#90caf9');
+      (arc ? ['Beat 6 fighters in a row, best of 3 rounds each.', 'They get tougher: EASY, then NORMAL, then HARD.', 'Then face the VOID KING himself!', 'Score points — fast wins and perfects score more.']
+        : ['8 fighters, one bracket. Win 3 matches to take the cup!', 'Quarterfinal → Semifinal → Final.', 'Each match is best of 3 rounds.', 'Lose once and you are out of the tournament.'])
+        .forEach((l, i) => smallText(l, x + w / 2, y + 100 + i * 32, 19, '#fff'));
+      smallText(arc ? (save.arcBest ? `BEST SCORE: ${save.arcBest}` : 'NO RECORD YET') : (save.tourWins ? `TOURNAMENTS WON: ${save.tourWins}` : 'NO TROPHIES YET'), x + w / 2, y + 250, 26, '#ffd23c');
+      smallText('A D W S choose · Z / ENTER start · X / ESC back', W / 2, 690, 19, '#ddd');
       return;
     }
     if (this.mode === 'survival') {
@@ -4532,6 +4707,8 @@ const game = {
     }
     this.drawHUD();
     if (this.mode === 'training' && !net.role) this.drawTraining();
+    if (this.mode === 'arcade' && this.arc && this.phase !== 'over') smallText(`ARCADE  ·  FIGHT ${this.arc.fight + 1} / ${ARC_N}  ·  SCORE ${this.arc.score}`, W / 2, 104, 20, '#ffe082');
+    if (this.mode === 'tourney' && this.tour && this.phase !== 'over') smallText(`TOURNAMENT  ·  ${TOUR_ROUNDS[this.tour.r]}`, W / 2, 104, 20, '#90caf9');
     if (this.mode === 'survival' && this.surv && this.phase !== 'over') smallText(`SURVIVAL  ·  FOES BEATEN: ${this.surv.wins}`, W / 2, 104, 20, '#ff8a80');
 
     // combo counters
@@ -4561,12 +4738,29 @@ const game = {
       const u = Math.min(1, pt / 0.3);
       bigText(this.koText, 190 - 50 * u, 250, '#ff3c32', '#ffe65a', u);
       if (this.perfect && pt > 0.9) bigText('PERFECT!', 70 * (1 + 0.3 * Math.max(0, 1 - (pt - 0.9) / 0.15)), 350, '#ffffff', '#c27a00', (pt - 0.9) * 4);
-      if (pt > 1.2 && this.mode !== 'story' && this.mode !== 'survival') {
+      if (pt > 1.2 && this.mode !== 'story' && this.mode !== 'survival' && !(this.mode === 'arcade' && this.p2.boss)) {
         const w = this.koWinner;
         const txt = !w ? 'DRAW' : this.teamMode === 'tag' ? `${w.char.name} WINS THE BOUT`
           : this.teamMode === 'team' || this.teamMode === 'wrestle' ? `TEAM ${TEAM_NAMES[w.team]} TAKES ROUND ${this.round}` : `${w.char.name} TAKES ROUND ${this.round}`;
         bigText(txt, 44, this.perfect ? 430 : 360, '#fff', '#140f19', (pt - 1.2) * 3);
       }
+    } else if (this.phase === 'over' && this.mode === 'arcade') {
+      const a = this.arc, blink = 0.6 + 0.4 * Math.sin(this.t * 4);
+      if (this.champ === p1) {
+        bigText(a.done ? 'ARCADE CLEAR!' : `FIGHT ${a.fight} CLEAR!`, 96, 240, '#7dff8a', '#14301a', pt * 3);
+        if (pt > 0.5) smallText(`+${a.gain} POINTS   ·   SCORE ${a.score}${this.perfect ? '   ·   PERFECT BONUS!' : ''}`, W / 2, 320, 26, '#ffd23c', 'center', Math.min(1, (pt - 0.5) * 3));
+        if (pt > 1) smallText(a.done ? (a.newBest ? 'NEW BEST SCORE!  ·  ENTER: MENU' : `BEST ${save.arcBest}  ·  ENTER: MENU`)
+          : a.fight >= ARC_DIFF.length ? 'NEXT: THE VOID KING!' : `NEXT: ${ROSTER[a.opps[a.fight]].name}  (${ARC_DIFF[a.fight]})`, W / 2, 370, 26, a.done ? '#fff' : '#ff9ce6', 'center', blink);
+      } else {
+        ctx.fillStyle = `rgba(8,4,14,${Math.min(0.6, pt)})`; ctx.fillRect(0, 0, W, H);
+        bigText('CONTINUE?', 110, 250, '#ffffff', '#961e23', pt * 3);
+        if (pt > 0.6) smallText(`SCORE ${a.score}  ·  continuing costs 25% of it`, W / 2, 320, 24, '#fff', 'center', Math.min(1, pt));
+        if (pt > 1) smallText(isTouch ? 'P: TRY AGAIN   ·   B: GIVE UP' : 'ENTER / Z: TRY AGAIN   ·   ESC: GIVE UP', W / 2, 370, 26, '#ffd23c', 'center', blink);
+      }
+    } else if (this.phase === 'over' && this.mode === 'tourney') {
+      const won = this.champ === p1, T = this.tour;
+      bigText(won ? (T.champ === T.char ? 'CHAMPION!' : `${TOUR_ROUNDS[T.r - 1] || 'MATCH'} WON!`) : 'ELIMINATED', 100, 250, won ? '#7dff8a' : '#ffffff', won ? '#14301a' : '#961e23', pt * 3);
+      if (pt > 1) smallText(isTouch ? 'P: SEE THE BRACKET' : 'ENTER: SEE THE BRACKET', W / 2, 340, 26, '#ffd23c', 'center', 0.6 + 0.4 * Math.sin(this.t * 4));
     } else if (this.phase === 'over' && this.mode === 'survival') {
       const sv = this.surv;
       if (this.champ === p1) {
@@ -5014,6 +5208,7 @@ canvas.addEventListener('pointerdown', e => {
   if (isTouch && game.musicBtn() && inside(game.musicBtn())) { setMusic(!musicOn); sfx.blip(); return; }
   if (game.screen === 'fight' && game.mode === 'training' && !game.paused && inside(game.dummyBtn())) { pressed.add('KeyR'); return; }
   if (game.screen === 'controls') return game.clickControls(x, y);
+  if (game.screen === 'bracket') return game.bracketGo();
   if (game.screen === 'title') {
     game.menuRects.forEach((rc, i) => { if (inside(rc)) { game.menuSel = i; game.choose(i); } });
     return;
