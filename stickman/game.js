@@ -1697,7 +1697,7 @@ class Fighter {
       this.lastAtt = att; this.lastAttT = game.t;
       if (this.hitSide) this.hitSide[-dir] = { att, t: game.t };
     }
-    const dmg = act.dmg * att.stats.pow * this.stats.def;
+    const dmg = act.dmg * att.stats.pow * this.stats.def * (this.raidArmor || 1);
     if (this.state === 'block' && facingSrc && this.grounded) {
       this.hp -= dmg * 0.12;
       this.vx = dir * act.kb * 0.6;
@@ -1746,7 +1746,11 @@ const JOINT_OF = { ff: 'fe', bf: 'be', fs: 'fk', bs: 'bk' };
 const isFoe = (a, d) => !!a && !!d && a !== d && !(a.team !== undefined && a.team === d.team);
 const TEAM_NAMES = ['BLUE', 'RED'], TEAM_COL = ['#2d78f0', '#e63737'], TEAM_COL2 = ['#7fb8ff', '#ff9a8a'];
 const teamOf = (i, together) => together ? (i < 2 ? 0 : 1) : i % 2;
-const TEAM_MODES = { ffa: 'FREE-FOR-ALL', tag: 'TAG TEAM 2 VS 2', team: 'TEAM BATTLE 2 VS 2', wrestle: 'WRESTLING TAG 2 VS 2' };
+const TEAM_MODES = { ffa: 'FREE-FOR-ALL', tag: 'TAG TEAM 2 VS 2', team: 'TEAM BATTLE 2 VS 2', wrestle: 'WRESTLING TAG 2 VS 2',
+  lives: 'LIVES BATTLE (3 LIVES)', koth: 'KING OF THE HILL', raid: 'BOSS RAID VS VOID KING' };
+const isTeamMode = m => ['tag', 'team', 'wrestle'].includes(m);        // the 2 vs 2 modes
+const ONLINE_MODES = ['ffa', 'tag', 'team', 'wrestle'];               // the new rumble rules are local only
+const HILL_GOAL = 15, RUMBLE_TITLE = { ffa: 'ROYAL RUMBLE', tag: 'TAG TEAM', team: 'TEAM BATTLE', wrestle: 'WRESTLING TAG', lives: 'LIVES BATTLE', koth: 'KING OF THE HILL', raid: 'BOSS RAID' };
 // wrestling tag: each team's corner (team 0 left, team 1 right) and where the waiting partner stands
 const CORNER_X = [36, W - 36], CORNER_POST = [92, W - 92], TAG_ZONE = 175;
 const inCorner = f => f.team === 0 ? f.x < TAG_ZONE : f.x > W - TAG_ZONE;
@@ -2689,7 +2693,7 @@ const net = {
     if (row === 'FIGHTER') {
       this.myChar = (this.myChar + (d || 1) + n) % n; sfx.blip();
       if (this.role === 'client') this.game.presence({ char: this.myChar });
-    } else if (row === 'MODE') { st.mode = MODE_KEYS[(MODE_KEYS.indexOf(st.mode) + (d || 1) + MODE_KEYS.length) % MODE_KEYS.length]; this.sel = Math.min(this.sel, this.lobbyRows().length - 1); sfx.blip(); }
+    } else if (row === 'MODE') { st.mode = ONLINE_MODES[(Math.max(0, ONLINE_MODES.indexOf(st.mode)) + (d || 1) + ONLINE_MODES.length) % ONLINE_MODES.length]; this.sel = Math.min(this.sel, this.lobbyRows().length - 1); sfx.blip(); }
     else if (row === 'TEAMS') { st.together = !st.together; sfx.blip(); }
     else if (row === 'MAX FIGHTERS') { st.max = 2 + ((st.max - 2 + (d || 1) + 3) % 3); sfx.blip(); }
     else if (row === 'CPU FILL') { st.cpu = !st.cpu; sfx.blip(); }
@@ -3067,7 +3071,7 @@ const game = {
   // specs: [{ char, tag, ctrl, possessed? }] — builds the fighter list and their controllers
   setFighters(specs, teamMode = null) {
     const seen = {};
-    this.teamMode = teamMode;
+    this.teamMode = teamMode; this.rule = null; this.hill = null;
     this.fighters = specs.map((sp, i) => {
       const n = seen[sp.char.name] = (seen[sp.char.name] || 0) + 1;
       const f = new Fighter(sp.char, n === 2);
@@ -3082,15 +3086,22 @@ const game = {
   },
 
   startRumble() {
-    const r = this.rumble.sel, tm = this.rumble.mode !== 'ffa' ? this.rumble.mode : null;
-    this.setFighters(r.c.map((c, i) => ({
-      team: tm ? teamOf(i, this.rumble.together) : undefined,
+    const R = this.rumble, r = R.sel, m = R.mode, tm = isTeamMode(m) ? m : null;
+    const specs = r.c.map((c, i) => ({
+      team: tm ? teamOf(i, R.together) : m === 'raid' ? 0 : undefined,
       char: ROSTER[c], tag: r.ctrl[i] === 'cpu' ? 'CPU' : r.ctrl[i] === 'kb1' ? 'P1' : r.ctrl[i] === 'kb2' ? 'P2' : `PAD ${+r.ctrl[i].slice(3) + 1}`,
       ctrl: r.ctrl[i] === 'cpu' ? { type: 'cpu', ai: new CPU(DIFF_NAMES[this.diff]) }
-        : r.ctrl[i] === 'kb1' ? { type: 'kb', scheme: this.rumble.p2 ? SCHEMES.p1 : SCHEMES.solo }
+        : r.ctrl[i] === 'kb1' ? { type: 'kb', scheme: R.p2 ? SCHEMES.p1 : SCHEMES.solo }
         : r.ctrl[i] === 'kb2' ? { type: 'kb', scheme: SCHEMES.p2 } : { type: 'pad', index: +r.ctrl[i].slice(3) },
-    })), tm);
+    }));
+    if (m === 'raid') specs.push({ char: BOSS, tag: 'BOSS', team: 1, ctrl: { type: 'cpu', ai: new BossAI() } });
+    this.setFighters(specs, tm || (m === 'raid' ? 'team' : null));
+    this.rule = ['lives', 'koth', 'raid'].includes(m) ? m : null;
+    // the boss takes less damage the more heroes there are
+    if (m === 'raid') this.fighters[this.fighters.length - 1].raidArmor = [1, 1, 0.4, 0.26][specs.length - 1] || 0.26;
+    this.roundsToWin = m === 'lives' || m === 'raid' ? 1 : 2;
     this.beginFight();
+    if (m === 'raid') { music.track = null; music.play('boss'); }
   },
 
   beginFight() {
@@ -3143,8 +3154,9 @@ const game = {
   },
 
   openRumbleSelect() {
-    const humans = this.rumbleHumans(), n = this.rumble.mode !== 'ffa' ? 4 : Math.max(this.rumble.count, humans.length);
-    const ctrl = [...humans]; while (ctrl.length < n) ctrl.push('cpu');
+    const m = this.rumble.mode, humans = this.rumbleHumans();
+    const n = m === 'raid' ? 3 : isTeamMode(m) ? 4 : Math.max(this.rumble.count, humans.length);
+    const ctrl = humans.slice(0, n); while (ctrl.length < n) ctrl.push('cpu');
     const prev = this.rumble.sel;
     this.rumble.sel = { c: ctrl.map((_, i) => prev && prev.c[i] !== undefined ? prev.c[i] : i % ROSTER.length), lock: ctrl.map(() => false), ctrl, doneT: 0, roll: 0, rollT: 0 };
     this.screen = 'rselect'; this.mode = 'rumble';
@@ -3162,9 +3174,9 @@ const game = {
   },
 
   rumbleRow(row, d, ok) {
-    const r = this.rumble, team = r.mode !== 'ffa';
+    const r = this.rumble, team = isTeamMode(r.mode);
     if (row === 0) { r.mode = MODE_KEYS[(MODE_KEYS.indexOf(r.mode) + (d || 1) + MODE_KEYS.length) % MODE_KEYS.length]; sfx.blip(); }
-    else if (row === 1 && !team) { r.count = r.count === 3 ? 4 : 3; sfx.blip(); }
+    else if (row === 1 && !team && r.mode !== 'raid') { r.count = r.count === 3 ? 4 : 3; sfx.blip(); }
     else if (row === 2 && team) { r.together = !r.together; sfx.blip(); }
     else if (row === 3) { r.p2 = !r.p2; sfx.blip(); }
     else if (row === 5) { this.diff = (this.diff + (d || 1) + 3) % 3; sfx.blip(); }
@@ -3211,16 +3223,19 @@ const game = {
 
   drawRumbleSetup() {
     ctx.fillStyle = 'rgba(10,6,16,.6)'; ctx.fillRect(0, 0, W, H);
-    const r = this.rumble, humans = this.rumbleHumans(), team = r.mode !== 'ffa';
-    bigText(r.mode === 'tag' ? 'TAG TEAM' : r.mode === 'team' ? 'TEAM BATTLE' : r.mode === 'wrestle' ? 'WRESTLING TAG' : 'ROYAL RUMBLE', 70, 76, '#ff3c32', '#ffe65a');
+    const r = this.rumble, humans = this.rumbleHumans(), team = isTeamMode(r.mode), raid = r.mode === 'raid';
+    bigText(RUMBLE_TITLE[r.mode], 70, 76, '#ff3c32', '#ffe65a');
     smallText(r.mode === 'tag' ? 'Two teams of 2. One fighter per team at a time — lose and your partner tags in. The winner stays on!'
       : r.mode === 'wrestle' ? 'Like wrestling! Your partner waits in your corner and heals. Hurt? Run to your corner and hold DOWN to tag them in!'
+      : r.mode === 'lives' ? 'Everyone has 3 lives. Get knocked out and you come back — lose all 3 and you are out. Last one standing wins!'
+      : r.mode === 'koth' ? 'Stand ALONE in the glowing zone to score. Knock-outs only send you back for a moment. First to 15 points wins the round!'
+      : raid ? 'Up to 3 heroes team up against the VOID KING! Crouch beside a fallen hero to revive them. Beat him before time runs out!'
       : r.mode === 'team' ? 'Two teams of 2, all on stage. No friendly fire — crouch beside a fallen partner to revive them. First team to 2 rounds!'
       : 'Everyone for themselves — the last fighter standing wins the round. First to 2 rounds wins!', W / 2, 132, 19, '#fff');
-    const n = team ? 4 : Math.max(r.count, humans.length);
+    const n = raid ? 3 : team ? 4 : Math.max(r.count, humans.length);
     const rows = [
       ['MODE', `◀ ${TEAM_MODES[r.mode]} ▶`],
-      ['FIGHTERS', team ? '4  (2 per team)' : `◀ ${n} ▶`],
+      ['FIGHTERS', raid ? '3 HEROES  VS  THE VOID KING' : team ? '4  (2 per team)' : `◀ ${n} ▶`],
       ['TEAMS', team ? `◀ ${r.together ? 'P1 + P2 TOGETHER' : 'P1 VS P2'} ▶` : '—'],
       ['PLAYER 2 ON KEYBOARD', `◀ ${r.p2 ? 'ON' : 'OFF'} ▶`],
       ['GAMEPADS', padCount ? `${padCount} connected — each one joins as a player` : 'none found (press a button on one to wake it)'],
@@ -3229,7 +3244,7 @@ const game = {
     ];
     this.rowRects = [];
     rows.forEach(([k, v], i) => {
-      const y = 190 + i * 54, sel = i === r.row, dim = (i === 2 && !team) || (i === 1 && team);
+      const y = 190 + i * 54, sel = i === r.row, dim = (i === 2 && !team) || (i === 1 && (team || raid));
       if (sel) { ctx.fillStyle = 'rgba(255,210,60,.16)'; ctx.fillRect(220, y - 24, 840, 48); }
       if (i === 6) bigText('START  ▶', sel ? 40 : 34, y, sel ? '#ffd23c' : '#fff', '#140f19');
       else { smallText(k, 250, y, 24, dim ? '#777' : sel ? '#ffd23c' : '#fff', 'left'); smallText(v, 1030, y, i === 4 ? 18 : 24, i === 4 || dim ? '#c9b8d6' : '#ffd23c', 'right'); }
@@ -3242,16 +3257,17 @@ const game = {
         smallText(`TEAM ${TEAM_NAMES[t]}:  ${mem.join('  +  ')}`, t === 0 ? W / 2 - 30 : W / 2 + 30, 586, 20, TEAM_COL2[t], t === 0 ? 'right' : 'left');
       }
       smallText('VS', W / 2, 586, 18, '#fff');
-    } else smallText(who.map((w, i) => `${i + 1}: ${w}`).join('     '), W / 2, 586, 18, '#c9b8d6');
+    } else if (raid) smallText(`HEROES:  ${who.map(w => w.replace(/ \(.*\)/, '')).join('  +  ')}     VS     THE VOID KING`, W / 2, 586, 20, '#ff9ce6');
+    else smallText(who.map((w, i) => `${i + 1}: ${w}`).join('     '), W / 2, 586, 18, '#c9b8d6');
     smallText('↑ ↓ choose · ← → change · ENTER select · ESC back', W / 2, 680, 18, '#ddd');
   },
 
   drawRumbleSelect() {
-    const s = this.rumble.sel, n = s.c.length, tm = this.rumble.mode !== 'ffa';
+    const s = this.rumble.sel, n = s.c.length, tm = isTeamMode(this.rumble.mode);
     const COLS = tm ? s.c.map((_, i) => { const t = teamOf(i, this.rumble.together), k = s.c.slice(0, i).filter((__, j) => teamOf(j, this.rumble.together) === t).length; return k ? TEAM_COL2[t] : TEAM_COL[t]; })
       : ['#2d78f0', '#e63737', '#3ccf5a', '#f5c518'];
     ctx.fillStyle = 'rgba(10,6,16,.55)'; ctx.fillRect(0, 0, W, H);
-    bigText(`${this.rumble.mode === 'tag' ? 'TAG TEAM' : this.rumble.mode === 'wrestle' ? 'WRESTLING TAG' : tm ? 'TEAM BATTLE' : 'ROYAL RUMBLE'} — CHOOSE FIGHTERS`, 46, 50, '#ffd23c', '#140f19');
+    bigText(`${RUMBLE_TITLE[this.rumble.mode]} — CHOOSE ${this.rumble.mode === 'raid' ? 'HEROES' : 'FIGHTERS'}`, 46, 50, '#ffd23c', '#140f19');
     ROSTER.forEach((c, i) => {
       const [x, y, w, h] = this.cardRect(i);
       ctx.fillStyle = 'rgba(14,9,22,.85)'; ctx.fillRect(x, y, w, h);
@@ -3436,7 +3452,8 @@ const game = {
       const leftTeam = (this.round - 1) % 2;
       for (const t of [0, 1]) {
         const mine = L.filter(f => f.team === t).sort(() => Math.random() - 0.5), left = t === leftTeam;
-        mine.forEach((f, k) => { const x = left ? [190, 470][k] : [1090, 810][k]; f.reset(x, left ? 1 : -1); });
+        const three = mine.length > 2;
+        mine.forEach((f, k) => { const x = left ? (three ? [150, 340, 530] : [190, 470])[k] : (three ? [1130, 940, 750] : [1090, 810])[k]; f.reset(x, left ? 1 : -1); });
       }
     }
     this.roundCommon();
@@ -3448,6 +3465,11 @@ const game = {
     this.slow = 0; this.paused = false; this.perfect = false; this.superT = 0; this.freeze = 0; this.buffer.clear();
     this.callouts = [];
     if (this.p2.boss) { this.timer = 99; this.p2.x = 960; music.bpm = this.stage.bpm; }
+    if (this.rule) {
+      this.timer = this.rule === 'lives' ? 120 : 99;
+      for (const f of this.fighters) { f.lives = 3; f.pts = 0; f.respawnT = 0; }
+      if (this.rule === 'koth') this.hill = { x: W / 2, w: 230, moveT: 12, owner: null, contested: false };
+    }
     music.duck(false);
     sfx.bell();
   },
@@ -3455,7 +3477,22 @@ const game = {
   onKO(loser, winner) {
     if (this.phase !== 'fight') return;
     if (this.mode === 'training') { loser.hp = loser.trail = 100; return; }   // nobody gets knocked out in training
-    const alive = this.live().filter(f => f.hp > 0);
+    if (this.rule === 'koth') {                  // nobody is out for good: back on your feet in 2 seconds
+      loser.respawnT = 2; this.callout(loser, 'K.O.'); sfx.ko(); this.slow = 0.4; this.shake(8);
+      return;
+    }
+    if (this.rule === 'lives') {
+      loser.lives = Math.max(0, (loser.lives || 1) - 1);
+      if (loser.lives > 0) {
+        loser.respawnT = 1.8; this.callout(loser, `${loser.lives} ${loser.lives === 1 ? 'LIFE' : 'LIVES'} LEFT`);
+        sfx.ko(); this.slow = 0.4; this.shake(8);
+        return;
+      }
+      const left = this.live().filter(f => f.hp > 0 || f.respawnT > 0);
+      if (left.length > 1) { this.callout(loser, 'ELIMINATED'); sfx.ko(); this.slow = 0.5; this.shake(10); return; }
+      winner = left[0] || winner;
+    }
+    const alive = this.live().filter(f => f.hp > 0 || f.respawnT > 0);
     if (this.teamMode === 'wrestle') {
       const mate = this.cornerMate(loser);
       if (mate) {                                 // knocked out: the partner in the corner rushes in
@@ -3723,6 +3760,57 @@ const game = {
     this.callout(next, 'TAG IN');
   },
 
+  // lives / king of the hill: bring knocked-out fighters back, score the hill
+  updateRules(F, dt) {
+    for (const f of F) if (f.respawnT > 0 && (f.respawnT -= dt) <= 0) this.respawn(f);
+    if (this.rule !== 'koth' || !this.hill) return;
+    const h = this.hill;
+    if ((h.moveT -= dt) <= 0) {
+      let x; do { x = 220 + Math.random() * (W - 440); } while (Math.abs(x - h.x) < 260);
+      h.x = x; h.moveT = 12; this.toast = { text: 'THE HILL MOVED!', t: 0 }; sfx.bell();
+    }
+    const inside = F.filter(f => f.hp > 0 && Math.abs(f.x - h.x) < h.w / 2);
+    h.owner = inside.length === 1 ? inside[0] : null; h.contested = inside.length > 1;
+    if (!h.owner) return;
+    const o = h.owner, before = Math.floor(o.pts);
+    o.pts += dt;
+    if (Math.floor(o.pts) > before) sfx.blip();
+    if (o.pts >= HILL_GOAL) {
+      o.pts = HILL_GOAL;
+      this.phase = 'ko'; this.phaseT = 0; this.koWinner = o; this.koText = 'CROWNED!'; this.slow = 0.8; this.perfect = false;
+      music.duck(true); sfx.ko();
+    }
+  },
+
+  respawn(f) {
+    const others = this.live().filter(o => o !== f && o.hp > 0);
+    const far = x => others.length ? Math.min(...others.map(o => Math.abs(o.x - x))) : 0;
+    const x = [200, 420, 640, 860, 1080].sort((a, b) => far(b) - far(a))[0];
+    const meter = f.meter;
+    f.reset(x, x < W / 2 ? 1 : -1);
+    Object.assign(f, { meter, inv: 1.5 });
+    this.callout(f, 'BACK IN!'); this.effect('breakout', [x, GROUND - 60]); sfx.select();
+  },
+
+  // King of the Hill: a glowing zone on the ground with a floating crown
+  drawHill() {
+    const h = this.hill, o = h.owner, col = o ? o.look.color : h.contested ? '#ff5a50' : '#ffd23c';
+    ctx.save();
+    const g = ctx.createLinearGradient(0, GROUND - 170, 0, GROUND);
+    g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(1, col);
+    ctx.globalAlpha = 0.32 + 0.1 * Math.sin(this.t * 5);
+    ctx.fillStyle = g; ctx.fillRect(h.x - h.w / 2, GROUND - 170, h.w, 170);
+    ctx.globalAlpha = 1; ctx.strokeStyle = col; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.ellipse(h.x, GROUND + 2, h.w / 2, 12, 0, 0, Math.PI * 2); ctx.stroke();
+    const cy = GROUND - 200 + 6 * Math.sin(this.t * 3), x = h.x;
+    ctx.fillStyle = col; ctx.strokeStyle = '#140f19'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(x - 26, cy + 16); ctx.lineTo(x - 26, cy - 8); ctx.lineTo(x - 13, cy + 4); ctx.lineTo(x, cy - 14);
+    ctx.lineTo(x + 13, cy + 4); ctx.lineTo(x + 26, cy - 8); ctx.lineTo(x + 26, cy + 16); ctx.closePath(); ctx.stroke(); ctx.fill();
+    ctx.restore();
+    smallText(o ? `${o.char.name} IS KING` : h.contested ? 'CONTESTED!' : 'STAND HERE ALONE TO SCORE', x, GROUND - 232, 16, col);
+    if (h.moveT < 3) smallText(`MOVING IN ${Math.ceil(h.moveT)}…`, x, GROUND - 254, 14, '#fff');
+  },
+
   // wrestling tag: the partner waiting in f's corner, if they can still fight
   cornerMate(f) {
     return this.fighters.find(m => m !== f && m.team === f.team && m.out && !m.elim && m.hp > 0) || null;
@@ -3908,6 +3996,10 @@ const game = {
     if (c.type === 'kb') return readInput(c.scheme);
     if (c.type === 'cpu') {
       if (this.teamMode === 'team') { const r = this.cpuRevive(f); if (r) return r; }
+      if (this.rule === 'koth' && this.hill && f.canAct && f.hp > 0) {
+        const dx = this.hill.x - f.x, foeNear = this.live().some(o => isFoe(f, o) && o.hp > 0 && Math.abs(o.x - f.x) < 140);
+        if (Math.abs(dx) > this.hill.w / 2 - 30 && !foeNear && Math.random() < 0.85) return { ...NO_INPUT, left: dx < 0, right: dx > 0 };
+      }
       if (this.teamMode === 'wrestle') {
         const r = this.cpuTag(f); if (r) return r;
         const o = this.targetOf(f);              // the foe is running to tag out: chase them down
@@ -4203,6 +4295,12 @@ const game = {
           const a = sum(0), b = sum(1);
           this.koWinner = a === b ? null : ranked.find(f => f.team === (a > b ? 0 : 1)) || null;
         }
+        if (this.rule === 'raid') this.koWinner = F.find(f => f.boss) || null;     // time up: the Void King survives
+        if (this.rule === 'lives' || this.rule === 'koth') {
+          const key = f => this.rule === 'koth' ? f.pts : f.lives * 1000 + Math.max(0, f.hp);
+          const rk = [...F].sort((a, b) => key(b) - key(a));
+          this.koWinner = rk.length && (rk.length === 1 || key(rk[0]) > key(rk[1])) ? rk[0] : null;
+        }
         sfx.bell();
       }
     } else if (this.phase === 'intro') {
@@ -4217,6 +4315,7 @@ const game = {
     for (const a of F) for (const d of F) if (a !== d) tryHit(a, d);
     if (this.teamMode === 'team' && this.phase === 'fight') this.updateRevive(F, dt);
     if (this.teamMode === 'wrestle' && (this.phase === 'fight' || this.phase === 'ko')) this.updateWrestle(F, dt, inputs);
+    if (this.rule && this.phase === 'fight') this.updateRules(F, dt);
     if (this.mode === 'training' && this.phase === 'fight') this.updateTraining(dt);
     this.updateProjs(dt);
 
@@ -4635,6 +4734,7 @@ const game = {
       }
     }
     if (this.teamMode === 'wrestle') this.drawCorners();
+    if (this.rule === 'koth' && this.hill) this.drawHill();
     // projectiles (shockwaves under the fighters)
     for (const p of this.projs.filter(p => p.kind === 'wave' || p.kind === 'twister')) this.drawProj(p);
     // motion trails then fighters (the one attacking on top)
@@ -4741,6 +4841,7 @@ const game = {
       if (pt > 1.2 && this.mode !== 'story' && this.mode !== 'survival' && !(this.mode === 'arcade' && this.p2.boss)) {
         const w = this.koWinner;
         const txt = !w ? 'DRAW' : this.teamMode === 'tag' ? `${w.char.name} WINS THE BOUT`
+          : this.rule === 'raid' ? (w.boss ? 'THE VOID KING PREVAILS' : 'THE VOID KING FALLS!')
           : this.teamMode === 'team' || this.teamMode === 'wrestle' ? `TEAM ${TEAM_NAMES[w.team]} TAKES ROUND ${this.round}` : `${w.char.name} TAKES ROUND ${this.round}`;
         bigText(txt, 44, this.perfect ? 430 : 360, '#fff', '#140f19', (pt - 1.2) * 3);
       }
@@ -4790,6 +4891,7 @@ const game = {
         const hTeams = new Set(humans.map(f => f.team));
         msg = me ? (me.team === t ? 'YOUR TEAM WINS!' : 'YOUR TEAM LOSES')
           : !net.active && hTeams.size === 1 ? ([...hTeams][0] === t ? 'YOUR TEAM WINS!' : 'YOUR TEAM LOSES') : `TEAM ${TEAM_NAMES[t]} WINS!`;
+        if (this.rule === 'raid') msg = t === 0 ? 'THE HEROES WIN!' : 'THE VOID KING WINS!';
         bigText(msg, msg.length > 14 ? 84 : 120, 250, '#ffffff', TEAM_COL[t], pt * 3);
       } else {
         msg = net.active ? (champ.slot === net.mySlot ? 'YOU WIN!' : `${champ.char.name} WINS!`)
@@ -5178,7 +5280,14 @@ const game = {
       ctx.fillStyle = '#140f19'; ctx.fillRect(x, y + 40, pw, 8);
       ctx.fillStyle = full ? (Math.floor(this.t * 8) % 2 ? '#fff' : '#ffd23c') : '#c99a1a';
       ctx.fillRect(x, y + 40, pw * f.meter / 100, 8);
-      if (out) smallText(team && !f.revived ? 'DOWN' : 'OUT', x + pw / 2, y + 26, 20, '#ff5a50');
+      if (out) smallText(f.respawnT > 0 ? 'COMING BACK…' : team && !f.revived ? 'DOWN' : 'OUT', x + pw / 2, y + 26, 20, f.respawnT > 0 ? '#ffd23c' : '#ff5a50');
+      ctx.globalAlpha = 1;
+      if (this.rule === 'lives') smallText(`${'♥'.repeat(Math.max(0, f.lives || 0))}${'♡'.repeat(Math.max(0, 3 - (f.lives || 0)))}`, x, y + 72, 20, '#ff6b8a', 'left');
+      if (this.rule === 'koth') {
+        ctx.fillStyle = '#140f19'; ctx.fillRect(x, y + 64, pw, 12);
+        ctx.fillStyle = '#ffd23c'; ctx.fillRect(x, y + 64, pw * Math.min(1, (f.pts || 0) / HILL_GOAL), 12);
+        smallText(`👑 ${Math.floor(f.pts || 0)} / ${HILL_GOAL}`, x + pw, y + 86, 15, '#ffd23c', 'right');
+      }
       ctx.globalAlpha = 1;
       // name tag above each fighter so you can tell who is who
       if (!out && f.alpha > 0.3) smallText(f.tag + (me ? ' ★' : ''), f.skel.head[0], f.skel.head[1] - 38 * f.sc, 14, team ? TEAM_COL2[f.team] : f.look.color, 'center', 0.85);
