@@ -1547,7 +1547,7 @@ class Fighter {
     // physics
     this.x += this.vx * dt;
     if (!this.hover && (this.air > 0 || this.vy < 0)) {
-      this.vy += GRAV * ((game.stage && game.stage.grav) || 1) * dt;
+      this.vy += GRAV * ((game.stage && game.stage.grav) || 1) * (game.gravMul || 1) * dt;
       this.air -= this.vy * dt;
       if (this.air <= 0) { this.air = 0; this.vy = 0; this.land(); }
     }
@@ -1992,6 +1992,7 @@ class Fighter {
       this.combo = stunned ? (this.combo || 1) + 1 : 1;
       if (this.combo >= 2) { game.comboPop(att, this.combo); sfx.combo(this.combo); }
       this.hp -= dmg;
+      if (game.crazy === 'vampire' && att && att !== this) { att.hp = Math.min(100, att.hp + dmg * 0.6); att.trail = Math.max(att.trail, att.hp); }
       game.effect('burst', pt, dmg); game.shake(dmg * 0.7); game.hitstop(0.05 + dmg * 0.004);
       game.sparks(pt, dmg > 12 ? 16 : 9, '#fff078', -dir);
       game.flash = Math.max(game.flash, dmg > 12 ? 0.35 : 0.15);
@@ -3151,8 +3152,14 @@ function netHook(obj, name, enc) {
 }
 for (const k of Object.keys(sfx)) netHook(sfx, k, a => ['s', k, typeof a === 'number' ? Math.round(a) : 0]);
 
-const MENU = ['STORY MODE', 'ARCADE', 'TOURNAMENT', '1 PLAYER VS CPU', '2 PLAYERS', 'ROYAL RUMBLE', 'SURVIVAL', 'TRAINING', 'ONLINE', 'VS DIFFICULTY', 'CONTROLS'];
-const SOLO_PICK = ['story', 'survival', 'arcade', 'tourney'];
+const MENU = ['STORY MODE', 'ARCADE', 'TOURNAMENT', 'TIME ATTACK', '1 PLAYER VS CPU', '2 PLAYERS', 'CRAZY BATTLE', 'ROYAL RUMBLE', 'SURVIVAL', 'HORDE', 'TRAINING', 'ONLINE', 'VS DIFFICULTY', 'CONTROLS'];
+// Crazy Battle: a random rule every round
+const CRAZY = [['giants', 'GIANTS', 'Everyone is HUGE!'], ['tiny', 'TINY TROUBLE', 'Everyone is tiny!'], ['moon', 'MOON JUMP', 'Super low gravity — jump sky high!'],
+  ['heavy', 'HEAVY HITTERS', 'Every hit does triple damage!'], ['frenzy', 'SPECIAL FRENZY', 'Your special is always ready!'],
+  ['turbo', 'TURBO', 'Everything is faster!'], ['vampire', 'VAMPIRE', 'Hitting your foe heals you!']];
+const TA_DIFF = ['EASY', 'NORMAL', 'NORMAL', 'HARD', 'HARD'];
+const fmtTime = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
+const SOLO_PICK = ['story', 'survival', 'arcade', 'tourney', 'timeatk', 'horde'];
 const ARC_DIFF = ['EASY', 'EASY', 'NORMAL', 'NORMAL', 'HARD', 'HARD'], ARC_N = ARC_DIFF.length + 1;   // 6 fighters, then the boss
 const TOUR_ROUNDS = ['QUARTERFINAL', 'SEMIFINAL', 'FINAL'];
 const MENU_I = Object.fromEntries(MENU.map((m, i) => [m, i]));
@@ -3384,7 +3391,7 @@ const game = {
   // specs: [{ char, tag, ctrl, possessed? }] — builds the fighter list and their controllers
   setFighters(specs, teamMode = null) {
     const seen = {};
-    this.teamMode = teamMode; this.rule = null; this.hill = null;
+    this.teamMode = teamMode; this.rule = null; this.hill = null; this.crazy = null; this.gravMul = 1;
     this.fighters = specs.map((sp, i) => {
       const n = seen[sp.char.name] = (seen[sp.char.name] || 0) + 1;
       const f = new Fighter(sp.char, n === 2);
@@ -3783,6 +3790,16 @@ const game = {
       for (const f of this.fighters) { f.lives = 3; f.pts = 0; f.respawnT = 0; }
       if (this.rule === 'koth') this.hill = { x: W / 2, w: 230, moveT: 12, owner: null, contested: false };
     }
+    if (this.mode === 'crazy') {                   // Crazy Battle: a new random rule every round
+      const pool = CRAZY.filter(c => c[0] !== this.lastCrazy);
+      this.crazy = this.lastCrazy = pool[Math.floor(Math.random() * pool.length)][0];
+      const k = this.crazy === 'giants' ? 1.4 : this.crazy === 'tiny' ? 0.68 : 1;
+      for (const f of this.fighters) {
+        f.sc = f.char.sc * k; f.raidArmor = this.crazy === 'heavy' ? 3 : 1;
+        f.skel = skeleton(f.pose, f.x, f.air, f.f, f.sc);
+      }
+      this.gravMul = this.crazy === 'moon' ? 0.42 : 1;
+    }
     music.duck(false);
     sfx.bell();
   },
@@ -3790,6 +3807,20 @@ const game = {
   onKO(loser, winner) {
     if (this.phase !== 'fight') return;
     if (this.mode === 'training') { loser.hp = loser.trail = 100; return; }   // nobody gets knocked out in training
+    if (this.mode === 'horde') {
+      if (loser !== this.p1) {                    // a shadow goes down: count it, heal a little, maybe a new wave
+        if (loser.dieT > 0) return;
+        const h = this.horde; h.kills++; loser.dieT = 1.2;
+        this.callout(loser, `+1`); sfx.ko(); this.shake(6);
+        const me = this.p1; me.hp = Math.min(100, me.hp + 8); me.trail = Math.max(me.trail, me.hp);
+        const w = 1 + Math.floor(h.kills / 6);
+        if (w > h.wave) { h.wave = w; this.toast = { text: `WAVE ${w}!`, t: 0 }; sfx.bell(); }
+        return;
+      }
+      this.phase = 'ko'; this.phaseT = 0; this.koWinner = winner; this.koText = 'K.O.!'; this.slow = 1.1; this.perfect = false;
+      music.duck(true); sfx.ko();
+      return;
+    }
     if (this.rule === 'koth') {                  // nobody is out for good: back on your feet in 2 seconds
       loser.respawnT = 2; this.callout(loser, 'K.O.'); sfx.ko(); this.slow = 0.4; this.shake(8);
       return;
@@ -3839,6 +3870,8 @@ const game = {
 
   endRound() {
     if (this.mode === 'survival') return this.endSurvival();
+    if (this.mode === 'timeatk') return this.endTimeAttack();
+    if (this.mode === 'horde') return this.endHorde();
     if (this.teamMode === 'tag') return this.endBout();
     if (this.teamMode === 'team' || this.teamMode === 'wrestle') {
       if (this.koWinner) { this.teamWins[this.koWinner.team]++; this.fighters.forEach(f => { f.wins = this.teamWins[f.team]; }); }
@@ -3998,6 +4031,113 @@ const game = {
     else { const l = T.rounds[T.r], o = l[l.indexOf(T.char) ^ 1]; msg = `NEXT: ${TOUR_ROUNDS[T.r]} VS ${ROSTER[o].name}`; }
     bigText(msg, 34, 640, col, '#140f19');
     smallText(T.out || T.champ >= 0 ? (isTouch ? 'TAP TO RETURN TO THE MENU' : 'ENTER: BACK TO MENU') : (isTouch ? 'TAP TO FIGHT  ·  BACK: QUIT' : 'ENTER: FIGHT   ·   ESC: QUIT'), W / 2, 686, 20, '#ddd', 'center', 0.6 + 0.4 * Math.sin(this.t * 4));
+  },
+
+  // ----- time attack: 5 fighters, one round each, as fast as you can -----
+  startTimeAttack(c) {
+    this.mode = 'timeatk'; this.twoP = false;
+    const others = ROSTER.map((_, i) => i).filter(i => i !== c).sort(() => Math.random() - 0.5);
+    this.ta = { char: c, i: 0, opps: others.slice(0, TA_DIFF.length), time: 0, done: false, newBest: false };
+    this.taFight();
+  },
+  taFight() {
+    const ta = this.ta, stages = STAGES.filter(st => !st.secret);
+    this.stage = stages[Math.floor(Math.random() * stages.length)];
+    this.roundsToWin = 1;
+    this.setFighters([
+      { char: ROSTER[ta.char], tag: 'YOU', ctrl: { type: 'kb', scheme: SCHEMES.solo } },
+      { char: ROSTER[ta.opps[ta.i]], tag: `${ta.i + 1}/${TA_DIFF.length} · ${TA_DIFF[ta.i]}`, ctrl: { type: 'cpu', ai: new CPU(TA_DIFF[ta.i]) } },
+    ]);
+    this.beginFight();
+  },
+  endTimeAttack() {
+    const ta = this.ta, me = this.p1, won = this.koWinner === me;
+    this.phase = 'over'; this.phaseT = 0; this.champ = won ? me : this.p2;
+    if (this.champ.canAct || this.champ.state === 'win') this.champ.state = 'win';
+    music.play(null); music.duck(false);
+    if (won) {
+      ta.i++;
+      if (ta.i >= TA_DIFF.length) {
+        ta.done = true; ta.newBest = !save.taBest || ta.time < save.taBest;
+        if (ta.newBest) { save.taBest = Math.round(ta.time * 10) / 10; writeSave(save); }
+      }
+    }
+    music.jingle(won);
+  },
+
+  // ----- horde: endless shadow fighters from both sides -----
+  startHorde(c) {
+    this.mode = 'horde'; this.twoP = false;
+    const stages = STAGES.filter(st => !st.secret);
+    this.stage = stages[Math.floor(Math.random() * stages.length)];
+    this.roundsToWin = 1;
+    const pick = () => { let o; do { o = Math.floor(Math.random() * ROSTER.length); } while (o === c); return ROSTER[o]; };
+    this.setFighters([{ char: ROSTER[c], tag: 'YOU', team: 0, ctrl: { type: 'kb', scheme: SCHEMES.solo } },
+      ...[1, 2, 3].map(() => ({ char: pick(), tag: 'SHADOW', team: 1, possessed: true, ctrl: { type: 'cpu', ai: new CPU('EASY') } }))], 'team');
+    this.horde = { char: c, kills: 0, wave: 1, newBest: false };
+    this.beginFight();
+    this.timer = 9999;
+    this.p1.reset(640, 1);
+    this.fighters.slice(1).forEach((f, k) => {
+      f.reset(k % 2 ? 90 : W - 90, k % 2 ? 1 : -1);
+      Object.assign(f, { hp: 36, trail: 36, maxHp: 36, out: k > 0, respawnT: 0, dieT: 0 });
+    });
+  },
+  spawnMinion(slot) {
+    const h = this.horde; let o; do { o = Math.floor(Math.random() * ROSTER.length); } while (o === h.char);
+    const f = new Fighter(ROSTER[o], false), left = Math.random() < 0.5, x = left ? 80 : W - 80, hp = Math.min(80, 30 + h.wave * 6);
+    Object.assign(f, { slot, tag: 'SHADOW', charIdx: o, team: 1, out: false, elim: false, keepHp: null });
+    f.possess();
+    f.reset(x, left ? 1 : -1);
+    Object.assign(f, { hp, trail: hp, maxHp: hp, inv: 0.6, respawnT: 0, dieT: 0 });
+    this.fighters[slot] = f;
+    this.ctrl[slot] = { type: 'cpu', ai: new CPU(h.wave < 3 ? 'EASY' : h.wave < 6 ? 'NORMAL' : 'HARD') };
+    this.effect('breakout', [x, GROUND - 60]); sfx.poof();
+  },
+  updateHorde(dt) {
+    const h = this.horde, want = Math.min(3, h.wave);
+    this.timer = 9999;
+    for (let sl = 1; sl < this.fighters.length; sl++) {
+      const f = this.fighters[sl];
+      if (f.dieT > 0) {                            // a beaten shadow fades away
+        f.dieT -= dt; f.alpha = Math.max(0, f.dieT / 1.2);
+        if (f.dieT <= 0) { f.out = true; f.respawnT = 0.8 + Math.random() * 1.5; }
+        continue;
+      }
+      if (f.out && sl <= want) {
+        if (!(f.respawnT > 0)) f.respawnT = 0.6;
+        if ((f.respawnT -= dt) <= 0) this.spawnMinion(sl);
+      }
+    }
+  },
+  endHorde() {
+    const h = this.horde;
+    this.phase = 'over'; this.phaseT = 0; this.champ = this.koWinner || this.p2;
+    music.play(null); music.duck(false);
+    h.newBest = h.kills > (save.hordeBest || 0);
+    if (h.newBest) { save.hordeBest = h.kills; writeSave(save); }
+    music.jingle(false);
+  },
+  drawHordeHUD() {
+    const h = this.horde, me = this.p1, bw = 480, bh = 24, y = 30, x0 = 40;
+    ctx.fillStyle = '#140f19'; ctx.fillRect(x0 - 3, y - 3, bw + 6, bh + 6);
+    ctx.fillStyle = '#463c46'; ctx.fillRect(x0, y, bw, bh);
+    ctx.fillStyle = '#ffe696'; ctx.fillRect(x0, y, bw * Math.max(0, me.trail) / 100, bh);
+    ctx.fillStyle = me.look.color; ctx.fillRect(x0, y, bw * Math.max(0, me.hp) / 100, bh);
+    smallText(`YOU · ${me.char.name}`, x0, y + bh + 18, 22, '#fff', 'left');
+    const mw = 240, my = y + bh + 38, full = me.meter >= 100;
+    ctx.fillStyle = '#140f19'; ctx.fillRect(x0 - 2, my - 2, mw + 4, 14);
+    ctx.fillStyle = full ? (Math.floor(this.t * 8) % 2 ? '#fff' : '#ffd23c') : '#c99a1a'; ctx.fillRect(x0, my, mw * me.meter / 100, 10);
+    smallText(full ? `SPECIAL READY  [${isTouch ? 'SP' : keyLabel(BIND.p1.special)}]` : 'SPECIAL', x0 + mw + 10, my + 5, 15, full ? '#ffd23c' : '#c9b8d6', 'left');
+    smallText(`WAVE ${h.wave}`, W / 2, 46, 32, '#ffd23c');
+    bigText(String(h.kills), 54, 52, '#ff9ce6', '#140f19', 1, W - 130);
+    smallText('SHADOWS DEFEATED', W - 130, 96, 15, '#fff');
+    for (const f of this.live()) {                 // a small health bar over every shadow
+      if (f === me || f.hp <= 0 || f.alpha < 0.3) continue;
+      const hx = f.skel.head[0], hy = f.skel.head[1] - 34 * f.sc;
+      ctx.fillStyle = '#140f19'; ctx.fillRect(hx - 31, hy - 4, 62, 8);
+      ctx.fillStyle = '#b44cff'; ctx.fillRect(hx - 30, hy - 3, 60 * Math.max(0, f.hp) / (f.maxHp || 40), 6);
+    }
   },
 
   // ----- survival: one CPU after another, health carries over -----
@@ -4373,6 +4513,9 @@ const game = {
     else if (m === 'SURVIVAL') this.openSelect(false, 'survival');
     else if (m === 'ARCADE') this.openSelect(false, 'arcade');
     else if (m === 'TOURNAMENT') this.openSelect(false, 'tourney');
+    else if (m === 'TIME ATTACK') this.openSelect(false, 'timeatk');
+    else if (m === 'CRAZY BATTLE') this.openSelect(false, 'crazy');
+    else if (m === 'HORDE') this.openSelect(false, 'horde');
     else if (m === 'TRAINING') this.openSelect(false, 'training');
     else if (m === 'ONLINE') net.open();
     else if (m === 'VS DIFFICULTY') this.diff = (this.diff + 1) % 3;
@@ -4488,7 +4631,7 @@ const game = {
     } else if (p1Back) { s.lock[0] = false; s.doneT = 0; if (!this.twoP) s.lock[1] = false; sfx.blip(); }
 
     if (SOLO_PICK.includes(this.mode)) {
-      if (s.lock[0]) { s.doneT += dt; if (s.doneT > 0.7) ({ story: () => this.startStory(s.c[0]), survival: () => this.startSurvival(s.c[0]), arcade: () => this.startArcade(s.c[0]), tourney: () => this.startTourney(s.c[0]) })[this.mode](); }
+      if (s.lock[0]) { s.doneT += dt; if (s.doneT > 0.7) ({ story: () => this.startStory(s.c[0]), survival: () => this.startSurvival(s.c[0]), arcade: () => this.startArcade(s.c[0]), tourney: () => this.startTourney(s.c[0]), timeatk: () => this.startTimeAttack(s.c[0]), horde: () => this.startHorde(s.c[0]) })[this.mode](); }
       return;
     }
     if (this.twoP) {
@@ -4520,7 +4663,7 @@ const game = {
     if (CONFIRM_KEYS.some(has) || anyPadPressed('punch')) { sfx.select(); this.startMatch(); }
     else if (has('KeyX') || has('KeyK') || has('Escape') || anyPadPressed('special')) {
       sfx.blip();
-      if (this.mode === 'rumble') this.openRumbleSelect(); else this.openSelect(this.twoP, this.mode === 'training' ? 'training' : 'vs');
+      if (this.mode === 'rumble') this.openRumbleSelect(); else this.openSelect(this.twoP, this.mode === 'training' || this.mode === 'crazy' ? this.mode : 'vs');
     }
   },
 
@@ -4568,6 +4711,18 @@ const game = {
       const ok = [...CONFIRM_KEYS, 'T_punch'].some(k => pressed.has(k));
       if (ok || (this.champ === this.p1 && this.phaseT > 2.6)) return this.openBracket();
       if (pressed.has('Escape') || pressed.has('KeyQ') || pressed.has('T_block')) return this.toTitle();
+    } else if (this.phase === 'over' && this.phaseT > 1 && this.mode === 'timeatk') {
+      const ok = [...CONFIRM_KEYS, 'T_punch'].some(k => pressed.has(k)), ta = this.ta;
+      if (this.champ === this.p1 && !ta.done) { if (ok || this.phaseT > 2.4) return this.taFight(); }
+      else {
+        if (ok) return this.startTimeAttack(ta.char);
+        if (pressed.has('KeyS') || pressed.has('T_kick')) return this.openSelect(false, 'timeatk');
+        if (pressed.has('Escape') || pressed.has('KeyQ') || pressed.has('T_block')) return this.toTitle();
+      }
+    } else if (this.phase === 'over' && this.phaseT > 1 && this.mode === 'horde') {
+      if ([...CONFIRM_KEYS, 'T_punch'].some(k => pressed.has(k))) return this.startHorde(this.horde.char);
+      if (pressed.has('KeyS') || pressed.has('T_kick')) return this.openSelect(false, 'horde');
+      if (pressed.has('Escape') || pressed.has('KeyQ') || pressed.has('T_block')) return this.toTitle();
     } else if (this.phase === 'over' && this.phaseT > 1 && this.mode === 'survival') {
       const ok = [...CONFIRM_KEYS, 'T_punch'].some(k => pressed.has(k));
       if (this.champ === this.p1) { if (ok || this.phaseT > 2.6) return this.survivalFight(); }
@@ -4578,7 +4733,7 @@ const game = {
       }
     } else if (this.phase === 'over' && this.phaseT > 1) {
       if ([...CONFIRM_KEYS, 'T_punch'].some(k => pressed.has(k))) return this.startMatch();
-      if (pressed.has('KeyS') || pressed.has('T_kick')) return this.mode === 'rumble' ? this.openRumbleSelect() : this.openSelect(this.twoP);
+      if (pressed.has('KeyS') || pressed.has('T_kick')) return this.mode === 'rumble' ? this.openRumbleSelect() : this.openSelect(this.twoP, this.mode === 'crazy' ? 'crazy' : 'vs');
       if (pressed.has('Escape') || pressed.has('KeyQ') || pressed.has('T_block')) return this.toTitle();
     }
 
@@ -4589,6 +4744,7 @@ const game = {
     if (this.superT > 0) { this.superT -= dt; return; }   // special-move freeze frame
     if (this.freeze > 0) { this.freeze -= dt; return; }
     if (this.slow > 0) { this.slow -= dt; dt *= 0.3; }
+    if (this.crazy === 'turbo') dt *= 1.4;
     for (const k of this.buffer) pressed.add(k);
     this.buffer.clear();
 
@@ -4629,6 +4785,9 @@ const game = {
     if (this.teamMode === 'team' && this.phase === 'fight') this.updateRevive(F, dt);
     if (this.teamMode === 'wrestle' && (this.phase === 'fight' || this.phase === 'ko')) this.updateWrestle(F, dt, inputs);
     if (this.rule && this.phase === 'fight') this.updateRules(F, dt);
+    if (this.mode === 'horde' && this.phase === 'fight') this.updateHorde(dt);
+    if (this.mode === 'timeatk' && this.phase === 'fight') this.ta.time += dt;
+    if (this.crazy === 'frenzy' && this.phase === 'fight') for (const f of F) f.meter = 100;
     if (this.mode === 'training' && this.phase === 'fight') this.updateTraining(dt);
     this.updateProjs(dt);
 
@@ -4809,17 +4968,18 @@ const game = {
     bigText('SHOWDOWN', 96, 182, '#ffffff', '#1d3c8f');
     this.menuRects = [];
     MENU.forEach((m, i) => {
-      const y = 246 + i * 29, sel = i === this.menuSel;
+      const y = 236 + i * 24, sel = i === this.menuSel;
       const label = m === 'VS DIFFICULTY' ? `VS DIFFICULTY:  ◀ ${DIFF_NAMES[this.diff]} ▶` : m === 'STORY MODE' && save.cleared.length ? 'STORY MODE  ★'
         : m === 'SURVIVAL' && save.survBest ? `SURVIVAL  (BEST ${save.survBest})` : m === 'ARCADE' && save.arcBest ? `ARCADE  (BEST ${save.arcBest})`
-        : m === 'TOURNAMENT' && save.tourWins ? `TOURNAMENT  (${save.tourWins} 🏆)` : m;
-      const col = { 'STORY MODE': '#ffb3f0', 'ARCADE': '#ffe082', 'TOURNAMENT': '#90caf9', 'ROYAL RUMBLE': '#ffb27a', 'SURVIVAL': '#ff8a80', 'TRAINING': '#b9f6ca', 'ONLINE': '#7fe9ff' }[m] || '#ffffff';
-      if (sel) { ctx.fillStyle = 'rgba(255,210,60,.18)'; ctx.fillRect(W / 2 - 280, y - 14, 560, 28); }
-      bigText(label, sel ? 27 : 23, y, sel ? '#ffd23c' : col, '#140f19');
-      this.menuRects.push([W / 2 - 280, y - 14, 560, 28]);
+        : m === 'TOURNAMENT' && save.tourWins ? `TOURNAMENT  (${save.tourWins} 🏆)` : m === 'TIME ATTACK' && save.taBest ? `TIME ATTACK  (BEST ${fmtTime(save.taBest)})`
+        : m === 'HORDE' && save.hordeBest ? `HORDE  (BEST ${save.hordeBest})` : m;
+      const col = { 'STORY MODE': '#ffb3f0', 'ARCADE': '#ffe082', 'TOURNAMENT': '#90caf9', 'TIME ATTACK': '#80deea', 'CRAZY BATTLE': '#ff9ce6', 'HORDE': '#b388ff', 'ROYAL RUMBLE': '#ffb27a', 'SURVIVAL': '#ff8a80', 'TRAINING': '#b9f6ca', 'ONLINE': '#7fe9ff' }[m] || '#ffffff';
+      if (sel) { ctx.fillStyle = 'rgba(255,210,60,.18)'; ctx.fillRect(W / 2 - 280, y - 12, 560, 24); }
+      bigText(label, sel ? 23 : 20, y, sel ? '#ffd23c' : col, '#140f19');
+      this.menuRects.push([W / 2 - 280, y - 12, 560, 24]);
     });
     const badge = save.cleared.length ? `★ Story cleared with ${save.cleared.join(', ')}   ·   ` : '';
-    smallText(`${badge}↑ ↓ choose · ENTER select · click / tap   ·   M sound · N music`, W / 2, 568 + 4, 18, '#ddd');
+    smallText(`${badge}↑ ↓ choose · ENTER select · click / tap   ·   M sound · N music`, W / 2, 578, 17, '#ddd');
     if (this.toast) smallText(this.toast.text, W / 2, 300, 22, '#ffd23c', 'center', Math.min(1, (1.4 - this.toast.t) / 0.3));
   },
 
@@ -4911,6 +5071,20 @@ const game = {
       smallText(`${STORY.chapters.length} CHAPTERS + BOSS`, x + 300, y + 200, 20, '#ffd23c', 'left');
       smallText('Lose a fight? Continue as often as you like.', x + 300, y + 232, 15, '#c9b8d6', 'left');
       smallText('A D W S choose · Z / ENTER start story · X / ESC back', W / 2, 690, 19, '#ddd');
+      return;
+    }
+    if (this.mode === 'timeatk' || this.mode === 'horde') {
+      const ta = this.mode === 'timeatk';
+      cursor(0, s.c[0], '#2d78f0', 'YOU', s.lock[0], 0);
+      this.drawInfo(0, 65, 352, 565, 300);
+      const x = 650, y = 352, w = 565, h = 300;
+      panel(x, y, w, h, ta ? '#26c6da' : '#7c4dff');
+      smallText(ta ? 'TIME ATTACK' : 'HORDE', x + w / 2, y + 44, 38, ta ? '#80deea' : '#b388ff');
+      (ta ? ['Beat 5 fighters in a row as fast as you can.', 'One round each — the clock never stops.', 'Lose once and you start over.', 'Your best time is saved.']
+        : ['Endless shadow fighters attack from both sides!', 'Each knock-out heals you a little.', 'Every 6 knock-outs: a new, tougher wave.', 'How many can you defeat?'])
+        .forEach((l, i) => smallText(l, x + w / 2, y + 100 + i * 32, 19, '#fff'));
+      smallText(ta ? (save.taBest ? `BEST TIME: ${fmtTime(save.taBest)}` : 'NO RECORD YET') : (save.hordeBest ? `BEST: ${save.hordeBest} SHADOWS` : 'NO RECORD YET'), x + w / 2, y + 250, 26, '#ffd23c');
+      smallText('A D W S choose · Z / ENTER start · X / ESC back', W / 2, 690, 19, '#ddd');
       return;
     }
     if (this.mode === 'arcade' || this.mode === 'tourney') {
@@ -5122,6 +5296,8 @@ const game = {
     if (this.mode === 'training' && !net.role) this.drawTraining();
     if (this.mode === 'arcade' && this.arc && this.phase !== 'over') smallText(`ARCADE  ·  FIGHT ${this.arc.fight + 1} / ${ARC_N}  ·  SCORE ${this.arc.score}`, W / 2, 104, 20, '#ffe082');
     if (this.mode === 'tourney' && this.tour && this.phase !== 'over') smallText(`TOURNAMENT  ·  ${TOUR_ROUNDS[this.tour.r]}`, W / 2, 104, 20, '#90caf9');
+    if (this.mode === 'timeatk' && this.ta && this.phase !== 'over') smallText(`TIME ATTACK  ·  FOE ${this.ta.i + 1} / ${TA_DIFF.length}  ·  ${fmtTime(this.ta.time)}`, W / 2, 104, 22, '#80deea');
+    if (this.mode === 'crazy' && this.crazy && this.phase !== 'over') smallText(`CRAZY RULE: ${CRAZY.find(c => c[0] === this.crazy)[1]}`, W / 2, 104, 20, '#ff9ce6');
     if (this.mode === 'survival' && this.surv && this.phase !== 'over') smallText(`SURVIVAL  ·  FOES BEATEN: ${this.surv.wins}`, W / 2, 104, 20, '#ff8a80');
 
     // combo counters
@@ -5143,7 +5319,9 @@ const game = {
         bigText(title, 110 * Math.min(1, 0.5 + pt * 2), 270, boss ? '#ff9ce6' : '#fff', '#1e1432', fade);
         const names = t => (this.teamMode === 'wrestle' ? this.fighters : this.live()).filter(f => f.team === t).map(f => f.char.name).join(' & ');
         if (this.teamMode) smallText(`${names(0)}   VS   ${names(1)}${this.round === 1 ? `   ·   ${st.name}` : ''}`, W / 2, 350, 26, '#ffd23c', 'center', fade);
-        else if (this.round === 1) smallText(`${this.fighters.map(f => f.char.name).join('  VS  ')}   ·   ${st.name}`, W / 2, 350, 26, '#ffd23c', 'center', fade);
+        else if (this.round === 1 && this.mode !== 'horde') smallText(`${this.fighters.map(f => f.char.name).join('  VS  ')}   ·   ${st.name}`, W / 2, 350, 26, '#ffd23c', 'center', fade);
+        if (this.mode === 'horde') smallText('THE SHADOWS ARE COMING — DEFEAT AS MANY AS YOU CAN!', W / 2, 350, 26, '#b388ff', 'center', fade);
+        if (this.crazy) { const c = CRAZY.find(c => c[0] === this.crazy); bigText(c[1], 54, 420, '#ff9ce6', '#140f19', fade); smallText(c[2], W / 2, 466, 24, '#fff', 'center', fade); }
       } else bigText('FIGHT!', 110 * (1.5 - 0.4 * Math.min(1, (pt - 1.1) * 6)), 270, '#ffdc3c', '#961414');
     } else if (this.phase === 'fight' && pt < 0.4) {
       bigText('FIGHT!', 110, 270, '#ffdc3c', '#961414', 1 - pt / 0.4);
@@ -5151,7 +5329,7 @@ const game = {
       const u = Math.min(1, pt / 0.3);
       bigText(this.koText, 190 - 50 * u, 250, '#ff3c32', '#ffe65a', u);
       if (this.perfect && pt > 0.9) bigText('PERFECT!', 70 * (1 + 0.3 * Math.max(0, 1 - (pt - 0.9) / 0.15)), 350, '#ffffff', '#c27a00', (pt - 0.9) * 4);
-      if (pt > 1.2 && this.mode !== 'story' && this.mode !== 'survival' && !(this.mode === 'arcade' && this.p2.boss)) {
+      if (pt > 1.2 && this.mode !== 'story' && this.mode !== 'survival' && this.mode !== 'timeatk' && this.mode !== 'horde' && !(this.mode === 'arcade' && this.p2.boss)) {
         const w = this.koWinner;
         const txt = !w ? 'DRAW' : this.teamMode === 'tag' ? `${w.char.name} WINS THE BOUT`
           : this.rule === 'raid' ? (w.boss ? 'THE VOID KING PREVAILS' : 'THE VOID KING FALLS!')
@@ -5175,6 +5353,24 @@ const game = {
       const won = this.champ === p1, T = this.tour;
       bigText(won ? (T.champ === T.char ? 'CHAMPION!' : `${TOUR_ROUNDS[T.r - 1] || 'MATCH'} WON!`) : 'ELIMINATED', 100, 250, won ? '#7dff8a' : '#ffffff', won ? '#14301a' : '#961e23', pt * 3);
       if (pt > 1) smallText(isTouch ? 'P: SEE THE BRACKET' : 'ENTER: SEE THE BRACKET', W / 2, 340, 26, '#ffd23c', 'center', 0.6 + 0.4 * Math.sin(this.t * 4));
+    } else if (this.phase === 'over' && this.mode === 'timeatk') {
+      const ta = this.ta, blink = 0.6 + 0.4 * Math.sin(this.t * 4);
+      if (this.champ === p1 && !ta.done) {
+        bigText(`FOE ${ta.i} DOWN!`, 96, 250, '#7dff8a', '#14301a', pt * 3);
+        if (pt > 0.5) smallText(`TIME ${fmtTime(ta.time)}   ·   NEXT: ${ROSTER[ta.opps[ta.i]].name} (${TA_DIFF[ta.i]})`, W / 2, 330, 26, '#ffd23c', 'center', Math.min(1, (pt - 0.5) * 3));
+      } else {
+        ctx.fillStyle = `rgba(8,4,14,${Math.min(0.6, pt)})`; ctx.fillRect(0, 0, W, H);
+        bigText(ta.done ? 'TIME ATTACK CLEAR!' : 'TIME ATTACK FAILED', 84, 230, '#ffffff', ta.done ? '#00838f' : '#961e23', pt * 3);
+        smallText(ta.done ? `YOUR TIME: ${fmtTime(ta.time)}${ta.newBest ? '   ·   NEW BEST!' : `   ·   BEST ${fmtTime(save.taBest)}`}` : `YOU BEAT ${ta.i} OF ${TA_DIFF.length} FIGHTERS`,
+          W / 2, 310, 30, ta.newBest ? '#7dff8a' : '#fff', 'center', Math.min(1, pt * 2));
+        if (pt > 1) smallText(isTouch ? 'P: TRY AGAIN  ·  K: NEW FIGHTER  ·  B: MENU' : 'ENTER: TRY AGAIN   ·   S: NEW FIGHTER   ·   ESC: MENU', W / 2, 370, 26, '#ffd23c', 'center', blink);
+      }
+    } else if (this.phase === 'over' && this.mode === 'horde') {
+      const h = this.horde;
+      ctx.fillStyle = `rgba(8,4,14,${Math.min(0.6, pt)})`; ctx.fillRect(0, 0, W, H);
+      bigText('HORDE OVER', 100, 230, '#ffffff', '#4527a0', pt * 3);
+      smallText(`YOU DEFEATED ${h.kills} SHADOW${h.kills === 1 ? '' : 'S'}  ·  WAVE ${h.wave}${h.newBest ? '  ·  NEW BEST!' : `  ·  BEST ${save.hordeBest || 0}`}`, W / 2, 310, 28, h.newBest ? '#7dff8a' : '#fff', 'center', Math.min(1, pt * 2));
+      if (pt > 1) smallText(isTouch ? 'P: TRY AGAIN  ·  K: NEW FIGHTER  ·  B: MENU' : 'ENTER: TRY AGAIN   ·   S: NEW FIGHTER   ·   ESC: MENU', W / 2, 370, 26, '#ffd23c', 'center', 0.6 + 0.4 * Math.sin(this.t * 4));
     } else if (this.phase === 'over' && this.mode === 'survival') {
       const sv = this.surv;
       if (this.champ === p1) {
@@ -5491,6 +5687,7 @@ const game = {
   },
 
   drawHUD() {
+    if (this.mode === 'horde') return this.drawHordeHUD();
     if (this.teamMode === 'tag' || this.teamMode === 'wrestle') return this.drawTagHUD();
     if (this.fighters.length > 2) return this.drawCrowdHUD();
     const bw = 480, bh = 24, y = 30;
