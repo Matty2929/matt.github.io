@@ -2965,7 +2965,7 @@ const r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100;
 
 const net = {
   room: null, mock: false, lan: false, lanUrls: [], checked: false, game: null, role: null, code: null, view: 'menu', sel: 0, msg: '', msgT: 0,
-  settings: { max: 4, cpu: true, stage: 0, mode: 'ffa', together: true }, myChar: 0, myReady: false, firstSeen: {}, lastLobby: '', lastLobbyAd: '',
+  settings: { max: 4, cpu: true, stage: 0, mode: 'ffa', together: true, crazy: false }, myChar: 0, myReady: false, firstSeen: {}, lastLobby: '', lastLobbyAd: '',
   mySlot: -1, evId: 0, evLog: [], lastEv: -1, ic: { u: 0, p: 0, k: 0, s: 0 }, lastInp: '', seen: {}, missing: {},
   lastSnapObj: null, cfgKey: '', hostGoneT: 0, rowRects: [], lastPhase: null,
   p2p: false, pipe: null, p2pTok: 0, codeBuf: '', autoJoin: null,
@@ -3101,7 +3101,7 @@ const net = {
     if (this.role !== 'host') return;
     const sl = this.slots();
     const lobby = { order: sl.map(s => s.peer), max: this.maxFighters(), cpu: this.cpuFill(), stage: this.settings.stage, diff: game.diff, started: !!started,
-      mode: this.settings.mode, together: this.settings.together };
+      mode: this.settings.mode, together: this.settings.together, crazy: !!this.settings.crazy };
     const key = JSON.stringify(lobby) + this.myChar;
     if (key !== this.lastLobby) { this.lastLobby = key; this.game.presence({ role: 'host', char: this.myChar, ready: true, lobby }); }
     const ad = { code: this.code, n: sl.length, max: this.maxFighters(), open: !started && sl.length < this.maxFighters() };
@@ -3127,6 +3127,7 @@ const net = {
     game.mode = specs.length > 2 ? 'rumble' : 'vs'; game.twoP = false; game.roundsToWin = 2;
     game.stage = visibleStages()[this.settings.stage] || STAGES[0];
     game.setFighters(specs, tm);
+    game.crazyOn = !!this.settings.crazy;
     game.beginFight();
     this.pushLobby(true);
   },
@@ -3169,6 +3170,7 @@ const net = {
       e: this.evLog,
       tmd: g.teamMode || 0, tms: g.fighters.map(f => f.team === undefined ? -1 : f.team), out: g.fighters.map(f => f.elim ? 2 : f.out ? 1 : 0),
       ct: g.champTeam, tw: g.teamWins, rv: g.fighters.map(f => r2(f.revT || 0)), tq: g.tagQ || 0,
+      cz: g.crazy || 0, sc: g.fighters.map(f => r2(f.sc)),
     };
     this.game.presence({ snap });
   },
@@ -3224,6 +3226,8 @@ const net = {
       (s.out || []).forEach((o, i) => { const f = g.fighters[i]; if (f) { f.out = o > 0; f.elim = o === 2; } });
       (s.rv || []).forEach((v, i) => { if (g.fighters[i]) g.fighters[i].revT = v; });
       g.champ = g.fighters[s.ch] || null;
+      g.crazy = s.cz || null;
+      (s.sc || []).forEach((v, i) => { const f = g.fighters[i]; if (f && v) f.sc = f.look.sc = v; });
       if (s.su) { g.superT = s.su[3]; g.superF = g.fighters[s.su[0]]; g.superText = s.su[1] || null; g.superSub = s.su[2] || null; } else g.superT = 0;
       s.f.forEach((d, i) => {
         const f = g.fighters[i]; if (!f) return;
@@ -3290,7 +3294,7 @@ const net = {
   lobbyRows() {
     const team = this.settings.mode !== 'ffa';
     return this.role === 'host'
-      ? ['FIGHTER', 'MODE', ...(team ? ['TEAMS'] : ['MAX FIGHTERS', 'CPU FILL']), 'STAGE', 'CPU LEVEL', ...(this.p2p ? ['COPY INVITE LINK'] : []), 'START FIGHT', 'LEAVE']
+      ? ['FIGHTER', 'MODE', 'CRAZY RULES', ...(team ? ['TEAMS'] : ['MAX FIGHTERS', 'CPU FILL']), 'STAGE', 'CPU LEVEL', ...(this.p2p ? ['COPY INVITE LINK'] : []), 'START FIGHT', 'LEAVE']
       : ['FIGHTER', 'READY', 'LEAVE'];
   },
 
@@ -3343,6 +3347,7 @@ const net = {
       if (this.role === 'client') this.game.presence({ char: this.myChar });
     } else if (row === 'MODE') { st.mode = ONLINE_MODES[(Math.max(0, ONLINE_MODES.indexOf(st.mode)) + (d || 1) + ONLINE_MODES.length) % ONLINE_MODES.length]; this.sel = Math.min(this.sel, this.lobbyRows().length - 1); sfx.blip(); }
     else if (row === 'TEAMS') { st.together = !st.together; sfx.blip(); }
+    else if (row === 'CRAZY RULES') { st.crazy = !st.crazy; sfx.blip(); }
     else if (row === 'MAX FIGHTERS') { st.max = 2 + ((st.max - 2 + (d || 1) + 3) % 3); sfx.blip(); }
     else if (row === 'CPU FILL') { st.cpu = !st.cpu; sfx.blip(); }
     else if (row === 'STAGE') { const m = visibleStages().length; st.stage = (st.stage + (d || 1) + m) % m; sfx.blip(); }
@@ -3450,7 +3455,7 @@ const net = {
     const stages = visibleStages();
     const val = row => row === 'FIGHTER' ? ROSTER[this.myChar].name
       : row === 'MODE' ? TEAM_MODES[st.mode || 'ffa'] : row === 'TEAMS' ? (st.together ? 'HOST + P2 TOGETHER' : 'HOST VS P2')
-      : row === 'MAX FIGHTERS' ? String(st.max) : row === 'CPU FILL' ? (st.cpu ? 'ON' : 'OFF')
+      : row === 'CRAZY RULES' ? (st.crazy ? 'ON' : 'OFF') : row === 'MAX FIGHTERS' ? String(st.max) : row === 'CPU FILL' ? (st.cpu ? 'ON' : 'OFF')
       : row === 'STAGE' ? (stages[st.stage] || stages[0]).name : row === 'CPU LEVEL' ? DIFF_NAMES[game.diff]
       : row === 'READY' ? (this.myReady ? 'YES ✓' : 'NO') : '';
     const step = rows.length > 8 ? 46 : rows.length > 7 ? 50 : 58;
@@ -3463,7 +3468,7 @@ const net = {
       this.rowRects.push([x, y - 24, 530, 48]);
     });
     if (!host) {
-      smallText(lobby ? `Host settings: ${lobby.mode && lobby.mode !== 'ffa' ? TEAM_MODES[lobby.mode] : `${lobby.max} fighters · CPU fill ${lobby.cpu ? 'on' : 'off'}`} · ${(stages[lobby.stage] || stages[0]).name}` : 'Connecting to the host…', 945, 175 + rows.length * step + 10, 17, '#c9b8d6');
+      smallText(lobby ? `Host settings: ${lobby.mode && lobby.mode !== 'ffa' ? TEAM_MODES[lobby.mode] : `${lobby.max} fighters · CPU fill ${lobby.cpu ? 'on' : 'off'}`}${lobby.crazy ? ' · CRAZY RULES' : ''} · ${(stages[lobby.stage] || stages[0]).name}` : 'Connecting to the host…', 945, 175 + rows.length * step + 10, 17, '#c9b8d6');
       smallText(this.myReady ? 'Waiting for the host to start the fight…' : 'Pick your fighter, then set READY.', 945, 175 + rows.length * step + 40, 19, '#ffd23c');
     } else if (this.p2p) {
       smallText(`Friends: ONLINE → JOIN WITH CODE → ${String(this.code).toUpperCase()}`, 945, 175 + rows.length * step + 10, 18, '#c9b8d6');
@@ -3486,7 +3491,7 @@ function netHook(obj, name, enc) {
 }
 for (const k of Object.keys(sfx)) netHook(sfx, k, a => ['s', k, typeof a === 'number' ? Math.round(a) : 0]);
 
-const MENU = ['STORY MODE', 'ARCADE', 'TOURNAMENT', 'TIME ATTACK', '1 PLAYER VS CPU', '2 PLAYERS', 'CRAZY BATTLE', 'ROYAL RUMBLE', 'SURVIVAL', 'HORDE', 'TRAINING', 'ONLINE', 'VS DIFFICULTY', 'CONTROLS'];
+const MENU = ['STORY MODE', 'ARCADE', 'TOURNAMENT', 'TIME ATTACK', '1 PLAYER VS CPU', '2 PLAYERS', 'CRAZY BATTLE', 'CRAZY 2 PLAYERS', 'ROYAL RUMBLE', 'SURVIVAL', 'HORDE', 'TRAINING', 'ONLINE', 'VS DIFFICULTY', 'CONTROLS'];
 // Crazy Battle: a random rule every round
 const CRAZY = [['giants', 'GIANTS', 'Everyone is HUGE!'], ['tiny', 'TINY TROUBLE', 'Everyone is tiny!'], ['moon', 'MOON JUMP', 'Super low gravity — jump sky high!'],
   ['heavy', 'HEAVY HITTERS', 'Every hit does triple damage!'], ['frenzy', 'SPECIAL FRENZY', 'Your special is always ready!'],
@@ -3513,7 +3518,7 @@ const game = {
   fighters: [], ctrl: [], stage: STAGES[0], stageSel: 0,
   get p1() { return this.fighters[0]; },
   get p2() { return this.fighters[1]; },
-  rumble: { count: 3, p2: false, sel: null, row: 0, mode: 'ffa', together: true },
+  rumble: { count: 3, p2: false, sel: null, row: 0, mode: 'ffa', together: true, crazy: false },
   teamMode: null, teamWins: [0, 0], champTeam: -1, tagQ: null,
   live() { return this.fighters.filter(f => !f.out); },
   sel: { c: [0, 1], lock: [false, false], roll: 0, rollT: 0, doneT: 0 },
@@ -3729,7 +3734,7 @@ const game = {
   // specs: [{ char, tag, ctrl, possessed? }] — builds the fighter list and their controllers
   setFighters(specs, teamMode = null) {
     const seen = {};
-    this.teamMode = teamMode; this.rule = null; this.hill = null; this.crazy = null; this.gravMul = 1;
+    this.teamMode = teamMode; this.rule = null; this.hill = null; this.crazy = null; this.gravMul = 1; this.crazyOn = false;
     this.fighters = specs.map((sp, i) => {
       const n = seen[sp.char.name] = (seen[sp.char.name] || 0) + 1;
       const f = new Fighter(sp.char, n === 2);
@@ -3755,6 +3760,7 @@ const game = {
     if (m === 'raid') specs.push({ char: BOSS, tag: 'BOSS', team: 1, ctrl: { type: 'cpu', ai: new BossAI() } });
     this.setFighters(specs, tm || (m === 'raid' ? 'team' : null));
     this.rule = ['lives', 'koth', 'raid'].includes(m) ? m : null;
+    this.crazyOn = !!R.crazy && m !== 'raid';
     // the boss takes less damage the more heroes there are
     if (m === 'raid') this.fighters[this.fighters.length - 1].raidArmor = [1, 1, 0.4, 0.26][specs.length - 1] || 0.26;
     this.roundsToWin = m === 'lives' || m === 'raid' ? 1 : 2;
@@ -3821,7 +3827,7 @@ const game = {
   },
 
   updateRumbleSetup() {
-    const r = this.rumble, rows = 7, has = k => pressed.has(k);
+    const r = this.rumble, rows = 8, has = k => pressed.has(k);
     const up = has('ArrowUp') || has('KeyW') || anyPadPressed('up'), dn = has('ArrowDown') || has('KeyS') || anyPadPressed('down');
     const lf = has('ArrowLeft') || has('KeyA') || anyPadPressed('left'), rt = has('ArrowRight') || has('KeyD') || anyPadPressed('right');
     const ok = CONFIRM_KEYS.some(has) || anyPadPressed('punch');
@@ -3838,7 +3844,8 @@ const game = {
     else if (row === 2 && team) { r.together = !r.together; sfx.blip(); }
     else if (row === 3) { r.p2 = !r.p2; sfx.blip(); }
     else if (row === 5) { this.diff = (this.diff + (d || 1) + 3) % 3; sfx.blip(); }
-    else if (row === 6 && ok) { sfx.select(); this.openRumbleSelect(); }
+    else if (row === 6 && r.mode !== 'raid') { r.crazy = !r.crazy; sfx.blip(); }
+    else if (row === 7 && ok) { sfx.select(); this.openRumbleSelect(); }
   },
 
   updateRumbleSelect(dt) {
@@ -3898,15 +3905,16 @@ const game = {
       ['PLAYER 2 ON KEYBOARD', `◀ ${r.p2 ? 'ON' : 'OFF'} ▶`],
       ['GAMEPADS', padCount ? `${padCount} connected — each one joins as a player` : 'none found (press a button on one to wake it)'],
       ['CPU LEVEL', `◀ ${DIFF_NAMES[this.diff]} ▶`],
+      ['CRAZY RULES', raid ? '—' : `◀ ${r.crazy ? 'ON — a random crazy rule every round!' : 'OFF'} ▶`],
       ['START', ''],
     ];
     this.rowRects = [];
     rows.forEach(([k, v], i) => {
-      const y = 190 + i * 54, sel = i === r.row, dim = (i === 2 && !team) || (i === 1 && (team || raid));
-      if (sel) { ctx.fillStyle = 'rgba(255,210,60,.16)'; ctx.fillRect(220, y - 24, 840, 48); }
-      if (i === 6) bigText('START  ▶', sel ? 40 : 34, y, sel ? '#ffd23c' : '#fff', '#140f19');
+      const y = 184 + i * 48, sel = i === r.row, dim = (i === 2 && !team) || (i === 1 && (team || raid)) || (i === 6 && raid);
+      if (sel) { ctx.fillStyle = 'rgba(255,210,60,.16)'; ctx.fillRect(220, y - 22, 840, 44); }
+      if (i === 7) bigText('START  ▶', sel ? 40 : 34, y, sel ? '#ffd23c' : '#fff', '#140f19');
       else { smallText(k, 250, y, 24, dim ? '#777' : sel ? '#ffd23c' : '#fff', 'left'); smallText(v, 1030, y, i === 4 ? 18 : 24, i === 4 || dim ? '#c9b8d6' : '#ffd23c', 'right'); }
-      this.rowRects.push([220, y - 24, 840, 48]);
+      this.rowRects.push([220, y - 22, 840, 44]);
     });
     const who = Array.from({ length: n }, (_, i) => humans[i] ? { kb1: r.p2 ? 'P1 (A D W S · Z X C V)' : 'P1 (keyboard)', kb2: 'P2 (← → ↑ ↓ · J K L ;)' }[humans[i]] || `GAMEPAD ${+humans[i].slice(3) + 1}` : 'CPU');
     if (team) {
@@ -4128,7 +4136,7 @@ const game = {
       for (const f of this.fighters) { f.lives = 3; f.pts = 0; f.respawnT = 0; }
       if (this.rule === 'koth') this.hill = { x: W / 2, w: 230, moveT: 12, owner: null, contested: false };
     }
-    if (this.mode === 'crazy') {                   // Crazy Battle: a new random rule every round
+    if (this.mode === 'crazy' || this.crazyOn) {   // Crazy Battle: a new random rule every round
       const pool = CRAZY.filter(c => c[0] !== this.lastCrazy);
       this.crazy = this.lastCrazy = pool[Math.floor(Math.random() * pool.length)][0];
       const big = Math.floor(Math.random() * this.fighters.length);
@@ -4856,6 +4864,7 @@ const game = {
     else if (m === 'TOURNAMENT') this.openSelect(false, 'tourney');
     else if (m === 'TIME ATTACK') this.openSelect(false, 'timeatk');
     else if (m === 'CRAZY BATTLE') this.openSelect(false, 'crazy');
+    else if (m === 'CRAZY 2 PLAYERS') this.openSelect(true, 'crazy');
     else if (m === 'HORDE') this.openSelect(false, 'horde');
     else if (m === 'TRAINING') this.openSelect(false, 'training');
     else if (m === 'ONLINE') net.open();
@@ -5320,15 +5329,15 @@ const game = {
     bigText('SHOWDOWN', 96, 182, '#ffffff', '#1d3c8f');
     this.menuRects = [];
     MENU.forEach((m, i) => {
-      const y = 236 + i * 24, sel = i === this.menuSel;
+      const y = 228 + i * 23, sel = i === this.menuSel;
       const label = m === 'VS DIFFICULTY' ? `VS DIFFICULTY:  ◀ ${DIFF_NAMES[this.diff]} ▶` : m === 'STORY MODE' && save.cleared.length ? 'STORY MODE  ★'
         : m === 'SURVIVAL' && save.survBest ? `SURVIVAL  (BEST ${save.survBest})` : m === 'ARCADE' && save.arcBest ? `ARCADE  (BEST ${save.arcBest})`
         : m === 'TOURNAMENT' && save.tourWins ? `TOURNAMENT  (${save.tourWins} 🏆)` : m === 'TIME ATTACK' && save.taBest ? `TIME ATTACK  (BEST ${fmtTime(save.taBest)})`
         : m === 'HORDE' && save.hordeBest ? `HORDE  (BEST ${save.hordeBest})` : m;
-      const col = { 'STORY MODE': '#ffb3f0', 'ARCADE': '#ffe082', 'TOURNAMENT': '#90caf9', 'TIME ATTACK': '#80deea', 'CRAZY BATTLE': '#ff9ce6', 'HORDE': '#b388ff', 'ROYAL RUMBLE': '#ffb27a', 'SURVIVAL': '#ff8a80', 'TRAINING': '#b9f6ca', 'ONLINE': '#7fe9ff' }[m] || '#ffffff';
-      if (sel) { ctx.fillStyle = 'rgba(255,210,60,.18)'; ctx.fillRect(W / 2 - 280, y - 12, 560, 24); }
-      bigText(label, sel ? 23 : 20, y, sel ? '#ffd23c' : col, '#140f19');
-      this.menuRects.push([W / 2 - 280, y - 12, 560, 24]);
+      const col = { 'STORY MODE': '#ffb3f0', 'ARCADE': '#ffe082', 'TOURNAMENT': '#90caf9', 'TIME ATTACK': '#80deea', 'CRAZY BATTLE': '#ff9ce6', 'CRAZY 2 PLAYERS': '#ff9ce6', 'HORDE': '#b388ff', 'ROYAL RUMBLE': '#ffb27a', 'SURVIVAL': '#ff8a80', 'TRAINING': '#b9f6ca', 'ONLINE': '#7fe9ff' }[m] || '#ffffff';
+      if (sel) { ctx.fillStyle = 'rgba(255,210,60,.18)'; ctx.fillRect(W / 2 - 280, y - 11, 560, 23); }
+      bigText(label, sel ? 22 : 19, y, sel ? '#ffd23c' : col, '#140f19');
+      this.menuRects.push([W / 2 - 280, y - 11, 560, 23]);
     });
     const badge = save.cleared.length ? `★ Story cleared with ${save.cleared.join(', ')}   ·   ` : '';
     smallText(`${badge}↑ ↓ choose · ENTER select · click / tap   ·   M sound · N music`, W / 2, 578, 17, '#ddd');
@@ -5649,7 +5658,7 @@ const game = {
     if (this.mode === 'arcade' && this.arc && this.phase !== 'over') smallText(`ARCADE  ·  FIGHT ${this.arc.fight + 1} / ${ARC_N}  ·  SCORE ${this.arc.score}`, W / 2, 104, 20, '#ffe082');
     if (this.mode === 'tourney' && this.tour && this.phase !== 'over') smallText(`TOURNAMENT  ·  ${TOUR_ROUNDS[this.tour.r]}`, W / 2, 104, 20, '#90caf9');
     if (this.mode === 'timeatk' && this.ta && this.phase !== 'over') smallText(`TIME ATTACK  ·  FOE ${this.ta.i + 1} / ${TA_DIFF.length}  ·  ${fmtTime(this.ta.time)}`, W / 2, 104, 22, '#80deea');
-    if (this.mode === 'crazy' && this.crazy && this.phase !== 'over') smallText(`CRAZY RULE: ${CRAZY.find(c => c[0] === this.crazy)[1]}`, W / 2, 104, 20, '#ff9ce6');
+    if (this.crazy && this.phase !== 'over') smallText(`CRAZY RULE: ${CRAZY.find(c => c[0] === this.crazy)[1]}`, W / 2, 104, 20, '#ff9ce6');
     if (this.mode === 'survival' && this.surv && this.phase !== 'over') smallText(`SURVIVAL  ·  FOES BEATEN: ${this.surv.wins}`, W / 2, 104, 20, '#ff8a80');
 
     // combo counters
