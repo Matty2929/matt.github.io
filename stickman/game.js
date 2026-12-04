@@ -498,6 +498,7 @@ const GAME_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'S
 addEventListener('keydown', e => {
   if (GAME_KEYS.has(e.code)) e.preventDefault();
   initAudio();
+  if (isTouch && (GAME_KEYS.has(e.code) || e.code.startsWith('Key') || e.code === 'Enter')) { isTouch = false; touchUI.classList.remove('on'); }
   if (typeof game !== 'undefined' && game.screen === 'controls' && game.ctl.wait) {   // waiting for a new key
     e.preventDefault();
     if (!e.repeat) game.captureKey(e.code);
@@ -3615,7 +3616,7 @@ const game = {
     this.roundsToWin = 2;
     this.setFighters([
       { char: ROSTER[T.char], tag: 'YOU', ctrl: { type: 'kb', scheme: SCHEMES.solo } },
-      { char: ROSTER[opp], tag: `${TOUR_ROUNDS[T.r]} · ${diff}`, ctrl: { type: 'cpu', ai: new CPU(diff) } },
+      { char: ROSTER[opp], tag: `CPU · ${diff}`, ctrl: { type: 'cpu', ai: new CPU(diff) } },
     ]);
     this.beginFight();
   },
@@ -3703,7 +3704,7 @@ const game = {
     this.roundsToWin = 1;
     this.setFighters([
       { char: ROSTER[sv.char], tag: 'YOU', ctrl: { type: 'kb', scheme: SCHEMES.solo } },
-      { char: ROSTER[o], tag: `FOE ${sv.wins + 1} · ${diff}`, ctrl: { type: 'cpu', ai: new CPU(diff) } },
+      { char: ROSTER[o], tag: `FOE ${sv.wins + 1}`, ctrl: { type: 'cpu', ai: new CPU(diff) } },
     ]);
     this.beginFight();
     const me = this.p1; me.hp = me.trail = sv.hp; me.meter = sv.meter;
