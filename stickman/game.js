@@ -249,6 +249,7 @@ const STORY = {
           'We\'re all free now... Go! Finish him for all of us!'],
 };
 const stagePer = n => n > 24 ? 9 : n > 12 ? 8 : n > 10 ? 6 : n > 8 ? 5 : 4;
+const pickStage = i => { const l = visibleStages(); return l[i] || l[Math.floor(Math.random() * l.length)]; };   // past the end = RANDOM
 const stageByName = n => STAGES.find(s => s.name === n) || STAGES[0];
 // pick the possessed friends for a story run: half from the newest fighters, the rest from everyone else, in random order
 function pickStoryOpponents(me) {
@@ -3125,7 +3126,7 @@ const net = {
     const tm = this.settings.mode !== 'ffa' ? this.settings.mode : null;
     if (tm) specs.forEach((sp, i) => { sp.team = teamOf(i, this.settings.together); });
     game.mode = specs.length > 2 ? 'rumble' : 'vs'; game.twoP = false; game.roundsToWin = 2;
-    game.stage = visibleStages()[this.settings.stage] || STAGES[0];
+    game.stage = pickStage(this.settings.stage);
     game.setFighters(specs, tm);
     game.crazyOn = !!this.settings.crazy;
     game.beginFight();
@@ -3350,7 +3351,7 @@ const net = {
     else if (row === 'CRAZY RULES') { st.crazy = !st.crazy; sfx.blip(); }
     else if (row === 'MAX FIGHTERS') { st.max = 2 + ((st.max - 2 + (d || 1) + 3) % 3); sfx.blip(); }
     else if (row === 'CPU FILL') { st.cpu = !st.cpu; sfx.blip(); }
-    else if (row === 'STAGE') { const m = visibleStages().length; st.stage = (st.stage + (d || 1) + m) % m; sfx.blip(); }
+    else if (row === 'STAGE') { const m = visibleStages().length + 1; st.stage = (st.stage + (d || 1) + m) % m; sfx.blip(); }
     else if (row === 'CPU LEVEL') { game.diff = (game.diff + (d || 1) + 3) % 3; sfx.blip(); }
     else if (row === 'READY' && (ok || d)) { this.myReady = !this.myReady; this.game.presence({ ready: this.myReady }); sfx.lock(); }
     else if (row === 'COPY INVITE LINK' && ok) {
@@ -3456,7 +3457,7 @@ const net = {
     const val = row => row === 'FIGHTER' ? ROSTER[this.myChar].name
       : row === 'MODE' ? TEAM_MODES[st.mode || 'ffa'] : row === 'TEAMS' ? (st.together ? 'HOST + P2 TOGETHER' : 'HOST VS P2')
       : row === 'CRAZY RULES' ? (st.crazy ? 'ON' : 'OFF') : row === 'MAX FIGHTERS' ? String(st.max) : row === 'CPU FILL' ? (st.cpu ? 'ON' : 'OFF')
-      : row === 'STAGE' ? (stages[st.stage] || stages[0]).name : row === 'CPU LEVEL' ? DIFF_NAMES[game.diff]
+      : row === 'STAGE' ? (stages[st.stage] ? stages[st.stage].name : 'RANDOM') : row === 'CPU LEVEL' ? DIFF_NAMES[game.diff]
       : row === 'READY' ? (this.myReady ? 'YES ✓' : 'NO') : '';
     const step = rows.length > 8 ? 46 : rows.length > 7 ? 50 : 58;
     rows.forEach((row, i) => {
@@ -3468,7 +3469,7 @@ const net = {
       this.rowRects.push([x, y - 24, 530, 48]);
     });
     if (!host) {
-      smallText(lobby ? `Host settings: ${lobby.mode && lobby.mode !== 'ffa' ? TEAM_MODES[lobby.mode] : `${lobby.max} fighters · CPU fill ${lobby.cpu ? 'on' : 'off'}`}${lobby.crazy ? ' · CRAZY RULES' : ''} · ${(stages[lobby.stage] || stages[0]).name}` : 'Connecting to the host…', 945, 175 + rows.length * step + 10, 17, '#c9b8d6');
+      smallText(lobby ? `Host settings: ${lobby.mode && lobby.mode !== 'ffa' ? TEAM_MODES[lobby.mode] : `${lobby.max} fighters · CPU fill ${lobby.cpu ? 'on' : 'off'}`}${lobby.crazy ? ' · CRAZY RULES' : ''} · ${stages[lobby.stage] ? stages[lobby.stage].name : 'RANDOM STAGE'}` : 'Connecting to the host…', 945, 175 + rows.length * step + 10, 17, '#c9b8d6');
       smallText(this.myReady ? 'Waiting for the host to start the fight…' : 'Pick your fighter, then set READY.', 945, 175 + rows.length * step + 40, 19, '#ffd23c');
     } else if (this.p2p) {
       smallText(`Friends: ONLINE → JOIN WITH CODE → ${String(this.code).toUpperCase()}`, 945, 175 + rows.length * step + 10, 18, '#c9b8d6');
@@ -3708,11 +3709,11 @@ const game = {
     this.showVideo(); music.tr = 0; music.play('title');
   },
 
-  openStage() { this.screen = 'stage'; this.stageSel = Math.min(this.stageSel, visibleStages().length - 1); sfx.select(); },
+  openStage() { this.screen = 'stage'; this.stageSel = Math.min(this.stageSel, visibleStages().length); sfx.select(); },
 
   startMatch() {
     if (this.mode === 'story') return this.startStoryFight(this.story.chapter);
-    this.stage = visibleStages()[this.stageSel] || STAGES[0];
+    this.stage = pickStage(this.stageSel);
     this.roundsToWin = 2;
     if (this.mode === 'rumble') return this.startRumble();
     const [c1, c2] = this.sel.c;
@@ -5004,7 +5005,7 @@ const game = {
   },
 
   updateStage() {
-    const has = k => pressed.has(k), n = visibleStages().length;
+    const has = k => pressed.has(k), n = visibleStages().length + 1;      // + the RANDOM tile
     if (has('KeyA') || has('ArrowLeft') || anyPadPressed('left')) { this.stageSel = (this.stageSel + n - 1) % n; sfx.blip(); }
     if (has('KeyD') || has('ArrowRight') || anyPadPressed('right')) { this.stageSel = (this.stageSel + 1) % n; sfx.blip(); }
     const per = stagePer(n);
@@ -5517,12 +5518,20 @@ const game = {
     ctx.fillStyle = 'rgba(10,6,16,.6)'; ctx.fillRect(0, 0, W, H);
     bigText('CHOOSE A STAGE', 54, 70, '#ffd23c', '#140f19');
     this.stageRects = [];
-    const list = visibleStages(), gap = 18, per = stagePer(list.length), rows = Math.ceil(list.length / per), tw = per === 9 ? 120 : per === 8 ? 136 : per === 6 ? 182 : per === 5 ? 214 : 250, th = tw * 9 / 16;
+    const stages = visibleStages(), list = [...stages, null], gap = 18, per = stagePer(list.length), rows = Math.ceil(list.length / per), tw = per === 9 ? 120 : per === 8 ? 136 : per === 6 ? 182 : per === 5 ? 214 : 250, th = tw * 9 / 16;
     list.forEach((st, i) => {
       const row = Math.floor(i / per), inRow = Math.min(per, list.length - row * per);
       const x = (W - (tw * inRow + gap * (inRow - 1))) / 2 + (i % per) * (tw + gap), y = (rows > 1 ? 112 : 170) + row * (th + (per >= 8 ? 40 : per === 6 ? 46 : 52)), sel = i === this.stageSel;
-      ctx.drawImage(st.bg, 40, 40, W, H, x, y, tw, th);
-      if (!sel) { ctx.fillStyle = 'rgba(10,6,16,.45)'; ctx.fillRect(x, y, tw, th); }
+      if (!st) {                                   // RANDOM: flicks through the stages behind a big "?"
+        const peek = stages[Math.floor(this.t * 6) % stages.length];
+        ctx.drawImage(peek.bg, 40, 40, W, H, x, y, tw, th);
+        ctx.fillStyle = sel ? 'rgba(30,10,50,.55)' : 'rgba(10,6,16,.72)'; ctx.fillRect(x, y, tw, th);
+        bigText('?', Math.round(th * 0.75), y + th / 2, sel ? '#ffd23c' : '#ff9ce6', '#140f19', 1, x + tw / 2);
+        st = { name: 'RANDOM' };
+      } else {
+        ctx.drawImage(st.bg, 40, 40, W, H, x, y, tw, th);
+        if (!sel) { ctx.fillStyle = 'rgba(10,6,16,.45)'; ctx.fillRect(x, y, tw, th); }
+      }
       ctx.strokeStyle = sel ? '#ffd23c' : 'rgba(255,255,255,.3)'; ctx.lineWidth = sel ? 6 : 2;
       ctx.strokeRect(x - (sel ? 3 : 0), y - (sel ? 3 : 0), tw + (sel ? 6 : 0), th + (sel ? 6 : 0));
       smallText(st.name, x + tw / 2, y + th + (per >= 8 ? 18 : 22), per === 9 ? (sel ? 16 : 13) : per === 8 ? (sel ? 18 : 15) : sel ? 24 : 19, sel ? '#ffd23c' : '#fff');
