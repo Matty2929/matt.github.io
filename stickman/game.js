@@ -3092,7 +3092,7 @@ const net = {
     return ps.filter(p => p.sameTab || (p.presence && p.presence.role === 'player'))
       .sort((a, b) => this.firstSeen[a.peer] - this.firstSeen[b.peer])
       .slice(0, this.maxFighters())
-      .map(p => ({ peer: p.peer, me: p.sameTab, char: p.sameTab ? this.myChar : clamp(p.presence.char | 0, 0, ROSTER.length - 1), ready: p.sameTab || !!p.presence.ready }));
+      .map(p => ({ peer: p.peer, me: p.sameTab, char: p.sameTab ? this.myChar : clamp(p.presence.char | 0, 0, ROSTER.length), ready: p.sameTab || !!p.presence.ready }));
   },
 
   maxFighters() { return this.settings.mode !== 'ffa' ? 4 : this.settings.max; },
@@ -3114,7 +3114,7 @@ const net = {
   startGame() {
     const sl = this.slots();
     if (!sl.every(s => s.ready)) return this.say('Waiting for everyone to press READY.');
-    const specs = sl.map((s, i) => ({ char: ROSTER[s.char], tag: i === 0 ? 'HOST' : `P${i + 1}`,
+    const specs = sl.map((s, i) => ({ char: ROSTER[s.char] || ROSTER[randChar()], tag: i === 0 ? 'HOST' : `P${i + 1}`,
       ctrl: s.me ? { type: 'kb', scheme: SCHEMES.solo } : { type: 'net', peer: s.peer } }));
     if (this.cpuFill()) while (specs.length < this.maxFighters()) {
       const free = ROSTER.map((c, i) => i).filter(i => !specs.some(s => s.char === ROSTER[i]));
@@ -3344,7 +3344,7 @@ const net = {
   changeRow(row, d, ok) {
     const n = ROSTER.length, st = this.settings;
     if (row === 'FIGHTER') {
-      this.myChar = (this.myChar + (d || 1) + n) % n; sfx.blip();
+      this.myChar = (this.myChar + (d || 1) + n + 1) % (n + 1); sfx.blip();      // n = RANDOM
       if (this.role === 'client') this.game.presence({ char: this.myChar });
     } else if (row === 'MODE') { st.mode = ONLINE_MODES[(Math.max(0, ONLINE_MODES.indexOf(st.mode)) + (d || 1) + ONLINE_MODES.length) % ONLINE_MODES.length]; this.sel = Math.min(this.sel, this.lobbyRows().length - 1); sfx.blip(); }
     else if (row === 'TEAMS') { st.together = !st.together; sfx.blip(); }
@@ -3444,9 +3444,9 @@ const net = {
       panel(x, y, 560, 104, s && s.me ? '#ffd23c' : tcol || 'rgba(255,255,255,.18)');
       if (tcol) smallText(`TEAM ${TEAM_NAMES[teamOf(i, ltog)]}`, x + 540, y + 22, 15, TEAM_COL2[teamOf(i, ltog)], 'right');
       if (s) {
-        drawPreview(ROSTER[s.char], false, x + 60, y + 96, 0.42, 1, game.t + i);
+        if (ROSTER[s.char]) drawPreview(ROSTER[s.char], false, x + 60, y + 96, 0.42, 1, game.t + i); else bigText('?', 70, y + 60, '#ff9ce6', '#140f19', 1, x + 60);
         smallText(`${i === 0 ? 'HOST' : 'PLAYER ' + (i + 1)}${s.me ? '  (YOU)' : ''}`, x + 130, y + 30, 22, s.me ? '#ffd23c' : '#fff', 'left');
-        smallText(ROSTER[s.char].name, x + 130, y + 66, 28, ROSTER[s.char].color, 'left');
+        smallText(ROSTER[s.char] ? ROSTER[s.char].name : 'RANDOM', x + 130, y + 66, 28, ROSTER[s.char] ? ROSTER[s.char].color : '#ff9ce6', 'left');
         smallText(s.ready ? 'READY ✓' : 'NOT READY', x + 540, y + 52, 22, s.ready ? '#7dff8a' : '#ff9a94', 'right');
       } else smallText(cpuFill ? 'CPU will fill this spot' : 'Waiting for a player…', x + 280, y + 52, 20, '#9d8fae');
     }
@@ -3454,7 +3454,7 @@ const net = {
     const rows = this.lobbyRows();
     const st = host ? this.settings : lobby || this.settings;
     const stages = visibleStages();
-    const val = row => row === 'FIGHTER' ? ROSTER[this.myChar].name
+    const val = row => row === 'FIGHTER' ? (ROSTER[this.myChar] ? ROSTER[this.myChar].name : 'RANDOM')
       : row === 'MODE' ? TEAM_MODES[st.mode || 'ffa'] : row === 'TEAMS' ? (st.together ? 'HOST + P2 TOGETHER' : 'HOST VS P2')
       : row === 'CRAZY RULES' ? (st.crazy ? 'ON' : 'OFF') : row === 'MAX FIGHTERS' ? String(st.max) : row === 'CPU FILL' ? (st.cpu ? 'ON' : 'OFF')
       : row === 'STAGE' ? (stages[st.stage] ? stages[st.stage].name : 'RANDOM') : row === 'CPU LEVEL' ? DIFF_NAMES[game.diff]
@@ -3511,6 +3511,32 @@ const DIFF_NAMES = Object.keys(DIFFS);
 const CARD = { x0: 65, y: 100, h: 232, gap: 9 };
 const selectCols = () => ROSTER.length > 10 ? Math.ceil(ROSTER.length / 2) : ROSTER.length;
 // move a select cursor one row up (-1) or down (+1); stays put at the edge
+const RAND_BTN = [1050, 22, 200, 48];
+const randChar = (not = -1) => { let c; do { c = Math.floor(Math.random() * ROSTER.length); } while (c === not && ROSTER.length > 1); return c; };
+// moves a cursor that may be on the RANDOM button; returns true when it moved
+function moveCursor(s, i, l, r, u, d) {
+  const n = ROSTER.length;
+  if (s.rnd[i]) { if (l || r || d) { s.rnd[i] = false; s.c[i] = s.home[i]; return true; } return false; }
+  if (u && s.c[i] < selectCols()) { s.rnd[i] = true; s.home[i] = s.c[i]; return true; }
+  if (l) { s.c[i] = (s.c[i] + n - 1) % n; return true; }
+  if (r) { s.c[i] = (s.c[i] + 1) % n; return true; }
+  if (u || d) { const v = selectRow(s.c[i], u ? -1 : 1); if (v !== s.c[i]) { s.c[i] = v; return true; } }
+  return false;
+}
+// a cursor on RANDOM shows fighters flicking by; locking it in picks one for real
+function rollRandom(s, dt) { s.rndT = (s.rndT || 0) - dt; if (s.rndT <= 0) { s.rndT = 0.09; s.c.forEach((_, i) => { if (s.rnd[i] && !s.lock[i]) s.c[i] = randChar(); }); } }
+function lockRandom(s, i) { if (s.rnd[i]) { s.c[i] = randChar(s.c.find((c, j) => j !== i && s.lock[j])); s.rnd[i] = false; } }
+function drawRandBtn(s, t, cols) {
+  const [x, y, w, h] = RAND_BTN, on = s.rnd.some((r, i) => r && !s.lock[i]);
+  ctx.fillStyle = on ? 'rgba(255,156,230,.28)' : 'rgba(14,9,22,.85)'; ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = on ? '#ff9ce6' : 'rgba(255,255,255,.35)'; ctx.lineWidth = 2; ctx.strokeRect(x, y, w, h);
+  smallText('?  RANDOM', x + w / 2, y + h / 2, 24, on ? '#ffd23c' : '#ff9ce6');
+  s.rnd.forEach((r, i) => {
+    if (!r || s.lock[i]) return;
+    const off = s.rnd.slice(0, i).filter(Boolean).length * 6, p = 2 * Math.sin(t * 8);
+    ctx.strokeStyle = cols[i]; ctx.lineWidth = 4; ctx.strokeRect(x - 4 - off - p, y - 4 - off - p, w + 8 + 2 * (off + p), h + 8 + 2 * (off + p));
+  });
+}
 function selectRow(c, dir) { const v = c + dir * selectCols(); return v >= 0 && v < ROSTER.length ? v : c; }
 
 const game = {
@@ -3522,7 +3548,7 @@ const game = {
   rumble: { count: 3, p2: false, sel: null, row: 0, mode: 'ffa', together: true, crazy: false },
   teamMode: null, teamWins: [0, 0], champTeam: -1, tagQ: null,
   live() { return this.fighters.filter(f => !f.out); },
-  sel: { c: [0, 1], lock: [false, false], roll: 0, rollT: 0, doneT: 0 },
+  sel: { c: [0, 1], lock: [false, false], roll: 0, rollT: 0, doneT: 0, rnd: [false, false], home: [0, 1] },
   cpu: null, round: 1, phase: 'intro', phaseT: 0, timer: 60, koWinner: null, koText: 'K.O.!',
   effects: [], parts: [], pops: [], projs: [], flakes: [], shakeAmt: 0, freeze: 0, flash: 0, slow: 0,
   paused: false, menuRects: [], showGuide: false, ctl: { row: 0, col: 0, wait: false, msg: '', msgT: 0 }, perfect: false, toast: null, superT: 0, superF: null, buffer: new Set(),
@@ -3705,7 +3731,7 @@ const game = {
 
   openSelect(twoP, mode = 'vs') {
     this.twoP = twoP; this.mode = mode; this.screen = 'select';
-    Object.assign(this.sel, { lock: [false, false], roll: 0, doneT: 0 });
+    Object.assign(this.sel, { lock: [false, false], roll: 0, doneT: 0, rnd: [false, false], home: [0, 1] });
     this.showVideo(); music.tr = 0; music.play('title');
   },
 
@@ -3823,7 +3849,8 @@ const game = {
     const n = m === 'raid' ? 3 : isTeamMode(m) ? 4 : Math.max(this.rumble.count, humans.length);
     const ctrl = humans.slice(0, n); while (ctrl.length < n) ctrl.push('cpu');
     const prev = this.rumble.sel;
-    this.rumble.sel = { c: ctrl.map((_, i) => prev && prev.c[i] !== undefined ? prev.c[i] : i % ROSTER.length), lock: ctrl.map(() => false), ctrl, doneT: 0, roll: 0, rollT: 0 };
+    this.rumble.sel = { c: ctrl.map((_, i) => prev && prev.c[i] !== undefined ? prev.c[i] : i % ROSTER.length), lock: ctrl.map(() => false), ctrl, doneT: 0, roll: 0, rollT: 0,
+      rnd: ctrl.map(() => false), home: ctrl.map(() => 0) };
     this.screen = 'rselect'; this.mode = 'rumble';
   },
 
@@ -3855,16 +3882,15 @@ const game = {
       kb1: { u: has('KeyW') || (solo && has('ArrowUp')), d: has('KeyS') || (solo && has('ArrowDown')), l: has('KeyA') || (solo && has('ArrowLeft')), r: has('KeyD') || (solo && has('ArrowRight')), ok: has('KeyZ') || has('Space') || (solo && (has('Enter') || has('KeyJ'))), back: has('KeyX') || has('Escape') },
       kb2: { u: has('ArrowUp'), d: has('ArrowDown'), l: has('ArrowLeft'), r: has('ArrowRight'), ok: has('KeyJ') || has('Enter'), back: has('KeyK') },
     };
-    for (let i = 0; i < 4; i++) ctl['pad' + i] = { l: has(`G${i}_left`), r: has(`G${i}_right`), ok: has(`G${i}_punch`) || has(`G${i}_up`), back: has(`G${i}_special`) };
+    for (let i = 0; i < 4; i++) ctl['pad' + i] = { l: has(`G${i}_left`), r: has(`G${i}_right`), u: has(`G${i}_up`), d: has(`G${i}_down`), ok: has(`G${i}_punch`), back: has(`G${i}_special`) };
     let anyBackUnlocked = false;
+    rollRandom(s, dt);
     s.ctrl.forEach((c, i) => {
       if (c === 'cpu') return;
       const k = ctl[c];
       if (!s.lock[i]) {
-        if (k.l) { s.c[i] = (s.c[i] + n - 1) % n; sfx.blip(); }
-        if (k.r) { s.c[i] = (s.c[i] + 1) % n; sfx.blip(); }
-        if (k.u || k.d) { s.c[i] = selectRow(s.c[i], k.u ? -1 : 1); sfx.blip(); }
-        if (k.ok) { s.lock[i] = true; sfx.lock(); }
+        if (moveCursor(s, i, k.l, k.r, k.u, k.d)) sfx.blip();
+        if (k.ok) { lockRandom(s, i); s.lock[i] = true; sfx.lock(); }
         else if (k.back && c === 'kb1') anyBackUnlocked = true;
       } else if (k.back) { s.lock[i] = false; s.doneT = 0; s.ctrl.forEach((cc, j) => { if (cc === 'cpu') s.lock[j] = false; }); sfx.blip(); }
     });
@@ -3934,7 +3960,7 @@ const game = {
     const COLS = tm ? s.c.map((_, i) => { const t = teamOf(i, this.rumble.together), k = s.c.slice(0, i).filter((__, j) => teamOf(j, this.rumble.together) === t).length; return k ? TEAM_COL2[t] : TEAM_COL[t]; })
       : ['#2d78f0', '#e63737', '#3ccf5a', '#f5c518'];
     ctx.fillStyle = 'rgba(10,6,16,.55)'; ctx.fillRect(0, 0, W, H);
-    bigText(`${RUMBLE_TITLE[this.rumble.mode]} — CHOOSE ${this.rumble.mode === 'raid' ? 'HEROES' : 'FIGHTERS'}`, 46, 50, '#ffd23c', '#140f19');
+    bigText(`${RUMBLE_TITLE[this.rumble.mode]} — CHOOSE ${this.rumble.mode === 'raid' ? 'HEROES' : 'FIGHTERS'}`, 38, 48, '#ffd23c', '#140f19');
     ROSTER.forEach((c, i) => {
       const [x, y, w, h] = this.cardRect(i);
       ctx.fillStyle = 'rgba(14,9,22,.85)'; ctx.fillRect(x, y, w, h);
@@ -3944,7 +3970,9 @@ const game = {
       smallText(c.name, x + w / 2, y + h - nb / 2, h < 150 ? 15 : w < 130 ? 18 : 22, '#fff');
     });
     const label = c => c === 'cpu' ? 'CPU' : c === 'kb1' ? 'P1' : c === 'kb2' ? 'P2' : 'PAD' + (+c.slice(3) + 1);
+    drawRandBtn(s, this.t, COLS);
     s.c.forEach((ci, i) => {
+      if (s.rnd[i] && !s.lock[i]) return;
       const [x, y, w, h] = this.cardRect(ci), off = s.c.slice(0, i).filter(c => c === ci).length * 7;
       ctx.strokeStyle = COLS[i]; ctx.lineWidth = s.lock[i] ? 6 : 3;
       ctx.strokeRect(x - 4 - off, y - 4 - off, w + 8 + off * 2, h + 8 + off * 2);
@@ -3964,7 +3992,7 @@ const game = {
       if (s.lock[i]) smallText('READY!', x + pw - 12, y + 22, 18, '#7dff8a', 'right');
     });
     smallText(this.rumble.p2 ? 'P1: A D W S · Z pick · X back     P2: arrows · J pick · K back     Pads: d-pad · X/A pick · B back'
-      : 'A D W S choose · Z / ENTER pick · X / ESC back     Gamepads: d-pad · X/A pick · B back', W / 2, 690, 17, '#ddd');
+      : 'A D W S choose · Z / ENTER pick · X / ESC back · UP from the top row = RANDOM     Gamepads: d-pad · X/A pick · B back', W / 2, 690, 17, '#ddd');
   },
 
   // ----- story mode -----
@@ -4971,12 +4999,11 @@ const game = {
     const p1L = has('KeyA') || (!this.twoP && has('ArrowLeft')), p1R = has('KeyD') || (!this.twoP && has('ArrowRight'));
     const p1OK = has('KeyZ') || has('Space') || (!this.twoP && (has('KeyJ') || has('Enter'))) || (this.twoP && has('Enter') && !s.lock[0]);
     const p1Back = has('KeyX') || has('Escape');
+    rollRandom(s, dt);
     if (!s.lock[0]) {
-      if (p1L) { s.c[0] = (s.c[0] + n - 1) % n; sfx.blip(); }
-      if (p1R) { s.c[0] = (s.c[0] + 1) % n; sfx.blip(); }
       const p1U = has('KeyW') || (!this.twoP && has('ArrowUp')), p1D = has('KeyS') || (!this.twoP && has('ArrowDown'));
-      if (p1U || p1D) { s.c[0] = selectRow(s.c[0], p1U ? -1 : 1); sfx.blip(); }
-      if (p1OK) { s.lock[0] = true; sfx.lock(); if (!this.twoP) { s.roll = 0.9; s.rollT = 0; } }
+      if (moveCursor(s, 0, p1L, p1R, p1U, p1D)) sfx.blip();
+      if (p1OK) { lockRandom(s, 0); s.lock[0] = true; sfx.lock(); if (!this.twoP) { s.roll = 0.9; s.rollT = 0; } }
       if (SOLO_PICK.includes(this.mode)) { if (p1OK) s.doneT = 0; }
       if (this.mode !== 'story' && p1Back && !(this.twoP && s.lock[1])) { this.toTitle(); return; }
     } else if (p1Back) { s.lock[0] = false; s.doneT = 0; if (!this.twoP) s.lock[1] = false; sfx.blip(); }
@@ -4987,10 +5014,8 @@ const game = {
     }
     if (this.twoP) {
       if (!s.lock[1]) {
-        if (has('ArrowLeft')) { s.c[1] = (s.c[1] + n - 1) % n; sfx.blip(); }
-        if (has('ArrowRight')) { s.c[1] = (s.c[1] + 1) % n; sfx.blip(); }
-        if (has('ArrowUp') || has('ArrowDown')) { s.c[1] = selectRow(s.c[1], has('ArrowUp') ? -1 : 1); sfx.blip(); }
-        if (has('KeyJ') || (has('Enter') && s.lock[0] && !p1OK)) { s.lock[1] = true; sfx.lock(); }
+        if (moveCursor(s, 1, has('ArrowLeft'), has('ArrowRight'), has('ArrowUp'), has('ArrowDown'))) sfx.blip();
+        if (has('KeyJ') || (has('Enter') && s.lock[0] && !p1OK)) { lockRandom(s, 1); s.lock[1] = true; sfx.lock(); }
       } else if (has('KeyK')) { s.lock[1] = false; s.doneT = 0; sfx.blip(); }
     } else if (s.lock[0] && !s.lock[1]) {
       // CPU roulette
@@ -5405,7 +5430,9 @@ const game = {
       smallText(c.name, x + w / 2, y + h - nb / 2, h < 150 ? 15 : w < 130 ? 18 : 22, '#fff');
     });
     // cursors
+    drawRandBtn(s, this.t, ['#2d78f0', '#e63737']);
     const cursor = (who, idx, col, label, locked, off) => {
+      if (s.rnd[who] && !locked) return;
       const [x, y, w, h] = this.cardRect(idx);
       ctx.strokeStyle = col; ctx.lineWidth = locked ? 6 : 4;
       const pulse = locked ? 0 : 2 * Math.sin(this.t * 8);
@@ -6205,6 +6232,12 @@ canvas.addEventListener('pointerdown', e => {
   }
   if (game.screen === 'select') {
     const s = game.sel;
+    if (inside(RAND_BTN)) {
+      if (!s.lock[0]) { s.c[0] = randChar(); s.lock[0] = true; sfx.lock(); if (!game.twoP) { s.roll = 0.9; s.rollT = 0; } }
+      else if (game.twoP && !s.lock[1]) { s.c[1] = randChar(s.c[0]); s.lock[1] = true; sfx.lock(); }
+      s.rnd = [false, false];
+      return;
+    }
     ROSTER.forEach((c, i) => {
       if (!inside(game.cardRect(i))) return;
       if (!s.lock[0]) { s.c[0] = i; s.lock[0] = true; sfx.lock(); if (!game.twoP) { s.roll = 0.9; s.rollT = 0; } }
@@ -6240,6 +6273,11 @@ canvas.addEventListener('pointerdown', e => {
   }
   if (game.screen === 'rselect') {
     const s = game.rumble.sel;
+    if (inside(RAND_BTN)) {
+      const slot = s.ctrl.findIndex((cc, j) => cc !== 'cpu' && !s.lock[j]);
+      if (slot >= 0) { s.c[slot] = randChar(); s.rnd[slot] = false; s.lock[slot] = true; sfx.lock(); }
+      return;
+    }
     ROSTER.forEach((c, i) => {
       if (!inside(game.cardRect(i))) return;
       const slot = s.ctrl.findIndex((cc, j) => cc !== 'cpu' && !s.lock[j]);
