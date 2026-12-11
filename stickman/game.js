@@ -3505,7 +3505,7 @@ const TA_DIFF = ['EASY', 'NORMAL', 'NORMAL', 'HARD', 'HARD'];
 const fmtTime = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
 const SOLO_PICK = ['story', 'survival', 'arcade', 'tourney', 'timeatk', 'horde'];
 const ARC_DIFF = ['EASY', 'EASY', 'NORMAL', 'NORMAL', 'HARD', 'HARD'], ARC_N = ARC_DIFF.length + 1;   // 6 fighters, then the boss
-const TOUR_ROUNDS = ['QUARTERFINAL', 'SEMIFINAL', 'FINAL'];
+const TOUR_SIZES = [4, 8, 10, 12, 16], TOUR_NAMES = [null, 'FINAL', 'SEMIFINAL', 'QUARTERFINAL', 'ROUND OF 16'];
 const MENU_I = Object.fromEntries(MENU.map((m, i) => [m, i]));
 const DIFF_NAMES = Object.keys(DIFFS);
 const CARD = { x0: 65, y: 100, h: 232, gap: 9 };
@@ -4312,13 +4312,29 @@ const game = {
     this.toTitle();
   },
 
-  // ----- tournament: an 8-fighter bracket; your matches are fought, the others decided off-screen -----
-  startTourney(c) {
+  // ----- tournament: a bracket of 4-16 fighters; your matches are fought, the others decided off-screen -----
+  //   sizes that are not 4/8/16 get BYEs (null): a fighter paired with a BYE goes straight to the next round
+  startTourney(c, size) {
     this.mode = 'tourney'; this.twoP = false;
-    const field = [c, ...ROSTER.map((_, i) => i).filter(i => i !== c).sort(() => Math.random() - 0.5).slice(0, 7)].sort(() => Math.random() - 0.5);
-    this.tour = { char: c, r: 0, rounds: [field, [], [], []], out: false, champ: -1, lastWon: null };
+    size = TOUR_SIZES.includes(size) ? size : TOUR_SIZES.includes(save.tourSize) ? save.tourSize : 8;
+    const slots = 1 << Math.ceil(Math.log2(size)), R = Math.log2(slots), byes = slots - size;
+    const field = [c, ...ROSTER.map((_, i) => i).filter(i => i !== c).sort(() => Math.random() - 0.5).slice(0, size - 1)].sort(() => Math.random() - 0.5);
+    const pairs = [];
+    for (let k = 0; k < slots / 2; k++) pairs.push(k < byes ? [field.pop(), null] : [field.pop(), field.pop()]);
+    pairs.sort(() => Math.random() - 0.5).forEach(p => { if (Math.random() < 0.5) p.reverse(); });
+    const rounds = [pairs.flat()];
+    for (let r = 1; r <= R; r++) rounds.push([]);
+    rounds[0].forEach((f, i) => { if (f === null) rounds[1][i >> 1] = rounds[0][i ^ 1]; });      // BYEs go through at once
+    this.tour = { char: c, size, R, r: 0, rounds, out: false, champ: -1, lastWon: null, fought: false, bye: false };
+    this.tourneySkipBye();
     this.openBracket();
   },
+  tourneySkipBye() {                               // you drew a BYE: straight into round 2
+    const T = this.tour, l = T.rounds[T.r], i = l.indexOf(T.char);
+    T.bye = i >= 0 && l[i ^ 1] === null;
+    if (T.bye) { this.tourneySimRound(T.r); T.r++; }
+  },
+  tourRound(r) { const T = this.tour; return TOUR_NAMES[T.R - r] || `ROUND ${r + 1}`; },
   openBracket() { this.screen = 'bracket'; this.paused = false; this.showVideo(); music.tr = 0; music.play('title'); },
   // the CPU-only matches of a round: a coin flip each
   tourneySimRound(r) {
@@ -4332,8 +4348,11 @@ const game = {
   },
   tourneyFight() {
     const T = this.tour, list = T.rounds[T.r], i = list.indexOf(T.char), opp = list[i ^ 1];
+    T.fought = true; T.bye = false;
+    save.tourSize = T.size; writeSave(save);
     this.tourneySimRound(T.r);
-    const diff = DIFF_NAMES[Math.min(2, Math.max(0, this.diff - 1 + T.r))];
+    const depth = T.R - 1 - T.r;                   // 0 = the final: it gets harder the closer you get
+    const diff = DIFF_NAMES[Math.min(2, Math.max(0, this.diff + 1 - depth))];
     const stages = STAGES.filter(st => !st.secret);
     this.stage = stages[Math.floor(Math.random() * stages.length)];
     this.roundsToWin = 2;
@@ -4349,16 +4368,34 @@ const game = {
     T.lastWon = won;
     if (!won) {
       T.out = true;
-      for (let r = T.r; r < 3; r++) this.tourneySimRound(r);      // the rest of the bracket plays out without you
-      T.champ = T.rounds[3][0];
-    } else if (T.r === 2) {
+      for (let r = T.r; r < T.R; r++) this.tourneySimRound(r);    // the rest of the bracket plays out without you
+      T.champ = T.rounds[T.R][0];
+    } else if (T.r === T.R - 1) {
       T.champ = T.char; save.tourWins = (save.tourWins || 0) + 1; writeSave(save);
     } else T.r++;
   },
+  tourneyResize(d) {                               // before the first fight you can still change the bracket size
+    const T = this.tour, k = TOUR_SIZES.indexOf(T.size);
+    this.startTourney(T.char, TOUR_SIZES[(k + d + TOUR_SIZES.length) % TOUR_SIZES.length]);
+    save.tourSize = this.tour.size; writeSave(save); sfx.blip();
+  },
   updateBracket() {
-    const ok = [...CONFIRM_KEYS, 'T_punch'].some(k => pressed.has(k));
-    if (pressed.has('Escape') || pressed.has('KeyX')) return this.toTitle();
+    const T = this.tour, has = k => pressed.has(k);
+    const ok = [...CONFIRM_KEYS, 'T_punch'].some(has);
+    if (has('Escape') || has('KeyX')) return this.toTitle();
+    if (!T.fought && !T.out && T.champ < 0) {
+      if (['KeyA', 'ArrowLeft', 'T_left'].some(has) || anyPadPressed('left')) return this.tourneyResize(-1);
+      if (['KeyD', 'ArrowRight', 'T_right'].some(has) || anyPadPressed('right')) return this.tourneyResize(1);
+    }
     if (ok) this.bracketGo();
+  },
+  bracketClick(x, y) {
+    const T = this.tour, r = this.tourSizeRects || [];
+    if (!T.fought && r.length) {
+      if (x >= r[0][0] && x <= r[0][0] + r[0][2] && y >= r[0][1] && y <= r[0][1] + r[0][3]) return this.tourneyResize(-1);
+      if (x >= r[1][0] && x <= r[1][0] + r[1][2] && y >= r[1][1] && y <= r[1][1] + r[1][3]) return this.tourneyResize(1);
+    }
+    this.bracketGo();
   },
   bracketGo() {
     const T = this.tour;
@@ -4367,48 +4404,59 @@ const game = {
     this.tourneyFight();
   },
   drawBracket() {
-    const T = this.tour;
+    const T = this.tour, R = T.R, slots = T.rounds[0].length;
     ctx.fillStyle = 'rgba(10,6,16,.7)'; ctx.fillRect(0, 0, W, H);
-    bigText('TOURNAMENT', 60, 58, '#90caf9', '#140f19');
-    const bw = 210, bh = 40, cols = [70, 360, 650, 950];
-    const ys = [[...Array(8).keys()].map(k => 132 + k * 58)];
-    for (let r = 1; r < 4; r++) ys.push(ys[r - 1].filter((_, k) => k % 2 === 0).map((y, k) => (ys[r - 1][2 * k] + ys[r - 1][2 * k + 1]) / 2));
-    ['QUARTERFINALS', 'SEMIFINALS', 'FINAL', 'CHAMPION'].forEach((t, r) => smallText(t, cols[r] + bw / 2, 104, 16, '#c9b8d6'));
-    for (let r = 0; r < 4; r++) {
-      const n = 8 >> r;
+    bigText(`TOURNAMENT · ${T.size} FIGHTERS`, 52, 52, '#90caf9', '#140f19');
+    const bw = R >= 4 ? 196 : R === 3 ? 210 : 230, step = (W - 80 - bw) / R, cols = [...Array(R + 1).keys()].map(r => 40 + r * step);
+    const top = 132, span = R >= 4 ? 470 : 420, gapY = span / (slots - 1 || 1), bh = Math.min(40, gapY - 4), fs = bh < 30 ? 14 : 18;
+    const ys = [[...Array(slots).keys()].map(k => top + k * gapY)];
+    for (let r = 1; r <= R; r++) ys.push(ys[r - 1].filter((_, k) => k % 2 === 0).map((y, k) => (ys[r - 1][2 * k] + ys[r - 1][2 * k + 1]) / 2));
+    for (let r = 0; r <= R; r++) smallText(['CHAMPION', 'FINAL', 'SEMIFINALS', 'QUARTERFINALS', 'ROUND OF 16'][R - r], cols[r] + bw / 2, 100, 15, '#c9b8d6');
+    for (let r = 0; r <= R; r++) {
+      const n = slots >> r;
       for (let k = 0; k < n; k++) {
         const x = cols[r], y = ys[r][k], c = T.rounds[r][k];
-        if (r < 3) {                               // bracket lines to the next round
+        if (r < R) {                               // bracket lines to the next round
           const nx = cols[r + 1], ny = ys[r + 1][k >> 1], win = T.rounds[r + 1][k >> 1];
-          ctx.strokeStyle = c !== undefined && win === c ? '#ffd23c' : 'rgba(255,255,255,.25)'; ctx.lineWidth = 3;
-          ctx.beginPath(); ctx.moveTo(x + bw, y); ctx.lineTo(x + bw + 20, y); ctx.lineTo(x + bw + 20, ny); ctx.lineTo(nx, ny); ctx.stroke();
+          ctx.strokeStyle = c !== undefined && c !== null && win === c ? '#ffd23c' : 'rgba(255,255,255,.22)'; ctx.lineWidth = R >= 4 ? 2 : 3;
+          ctx.beginPath(); ctx.moveTo(x + bw, y); ctx.lineTo(x + bw + 16, y); ctx.lineTo(x + bw + 16, ny); ctx.lineTo(nx, ny); ctx.stroke();
         }
-        const me = c === T.char, lost = c !== undefined && r < 3 && T.rounds[r + 1][k >> 1] !== undefined && T.rounds[r + 1][k >> 1] !== c;
-        ctx.fillStyle = me ? 'rgba(45,120,240,.85)' : 'rgba(14,9,22,.9)'; ctx.fillRect(x, y - bh / 2, bw, bh);
-        ctx.strokeStyle = r === 3 && c !== undefined ? '#ffd23c' : me ? '#7fb8ff' : 'rgba(255,255,255,.3)'; ctx.lineWidth = 2; ctx.strokeRect(x, y - bh / 2, bw, bh);
-        if (c === undefined) { smallText('?', x + bw / 2, y, 20, '#776a80'); continue; }
+        const me = c === T.char, lost = c !== undefined && c !== null && r < R && T.rounds[r + 1][k >> 1] !== undefined && T.rounds[r + 1][k >> 1] !== c;
+        ctx.fillStyle = me ? 'rgba(45,120,240,.85)' : c === null ? 'rgba(14,9,22,.45)' : 'rgba(14,9,22,.9)'; ctx.fillRect(x, y - bh / 2, bw, bh);
+        ctx.strokeStyle = r === R && c !== undefined ? '#ffd23c' : me ? '#7fb8ff' : 'rgba(255,255,255,.3)'; ctx.lineWidth = 2; ctx.strokeRect(x, y - bh / 2, bw, bh);
+        if (c === null) { smallText('BYE', x + bw / 2, y, fs, '#776a80'); continue; }
+        if (c === undefined) { smallText('?', x + bw / 2, y, fs + 2, '#776a80'); continue; }
         const ch = ROSTER[c];
         ctx.globalAlpha = lost ? 0.4 : 1;
-        ctx.fillStyle = ch.color; ctx.beginPath(); ctx.arc(x + 22, y, 11, 0, Math.PI * 2); ctx.fill();
-        smallText(ch.name + (me ? '  (YOU)' : ''), x + 42, y, 18, lost ? '#999' : '#fff', 'left');
+        ctx.fillStyle = ch.color; ctx.beginPath(); ctx.arc(x + 18, y, bh < 30 ? 8 : 11, 0, Math.PI * 2); ctx.fill();
+        smallText(ch.name + (me ? '  (YOU)' : ''), x + 34, y, fs, lost ? '#999' : '#fff', 'left');
         ctx.globalAlpha = 1;
       }
     }
     // trophy above the champion box
-    const tx = cols[3] + bw / 2, ty = ys[3][0] - 90;
+    const tx = cols[R] + bw / 2, ty = ys[R][0] - 90;
     ctx.fillStyle = T.champ >= 0 ? '#ffd23c' : 'rgba(255,210,60,.3)';
     ctx.beginPath(); ctx.moveTo(tx - 34, ty - 30); ctx.lineTo(tx + 34, ty - 30); ctx.quadraticCurveTo(tx + 32, ty + 14, tx, ty + 20); ctx.quadraticCurveTo(tx - 32, ty + 14, tx - 34, ty - 30); ctx.fill();
     ctx.fillRect(tx - 6, ty + 18, 12, 22); ctx.fillRect(tx - 24, ty + 38, 48, 10);
     ctx.lineWidth = 6; ctx.strokeStyle = ctx.fillStyle;
     ctx.beginPath(); ctx.arc(tx - 36, ty - 14, 13, Math.PI * 0.5, Math.PI * 1.5); ctx.stroke();
     ctx.beginPath(); ctx.arc(tx + 36, ty - 14, 13, -Math.PI * 0.5, Math.PI * 0.5); ctx.stroke();
+    // bracket size picker: only before your first fight
+    this.tourSizeRects = [];
+    if (!T.fought && !T.out && T.champ < 0) {
+      const y = 618;
+      smallText(`BRACKET SIZE:  ◀  ${T.size} FIGHTERS  ▶`, W / 2, y, 26, '#7fe9ff');
+      this.tourSizeRects = [[W / 2 - 170, y - 22, 120, 44], [W / 2 + 60, y - 22, 120, 44]];
+    }
     // what happens next
     let msg, col = '#ffd23c';
     if (T.champ === T.char) { msg = 'YOU WON THE TOURNAMENT!  🏆'; col = '#7dff8a'; }
-    else if (T.out) msg = `OUT IN THE ${TOUR_ROUNDS[T.r]}  ·  ${ROSTER[T.champ].name} WINS THE CUP`;
-    else { const l = T.rounds[T.r], o = l[l.indexOf(T.char) ^ 1]; msg = `NEXT: ${TOUR_ROUNDS[T.r]} VS ${ROSTER[o].name}`; }
-    bigText(msg, 34, 640, col, '#140f19');
-    smallText(T.out || T.champ >= 0 ? (isTouch ? 'TAP TO RETURN TO THE MENU' : 'ENTER: BACK TO MENU') : (isTouch ? 'TAP TO FIGHT  ·  BACK: QUIT' : 'ENTER: FIGHT   ·   ESC: QUIT'), W / 2, 686, 20, '#ddd', 'center', 0.6 + 0.4 * Math.sin(this.t * 4));
+    else if (T.out) msg = `OUT IN THE ${this.tourRound(T.r)}  ·  ${ROSTER[T.champ].name} WINS THE CUP`;
+    else { const l = T.rounds[T.r], o = l[l.indexOf(T.char) ^ 1]; msg = `${T.bye ? 'BYE — YOU SKIP ROUND 1!  ' : ''}NEXT: ${this.tourRound(T.r)} VS ${ROSTER[o].name}`; }
+    bigText(msg, T.fought || T.out || T.champ >= 0 ? 34 : 28, T.fought || T.out || T.champ >= 0 ? 640 : 656, col, '#140f19');
+    smallText(T.out || T.champ >= 0 ? (isTouch ? 'TAP TO RETURN TO THE MENU' : 'ENTER: BACK TO MENU')
+      : !T.fought ? (isTouch ? 'TAP ◀ ▶ TO CHANGE SIZE  ·  TAP TO FIGHT' : '← → BRACKET SIZE   ·   ENTER: FIGHT   ·   ESC: QUIT')
+      : (isTouch ? 'TAP TO FIGHT  ·  BACK: QUIT' : 'ENTER: FIGHT   ·   ESC: QUIT'), W / 2, 694, 20, '#ddd', 'center', 0.6 + 0.4 * Math.sin(this.t * 4));
   },
 
   // ----- time attack: 5 fighters, one round each, as fast as you can -----
@@ -5484,7 +5532,7 @@ const game = {
       panel(x, y, w, h, arc ? '#ffca28' : '#42a5f5');
       smallText(arc ? 'ARCADE' : 'TOURNAMENT', x + w / 2, y + 44, 38, arc ? '#ffe082' : '#90caf9');
       (arc ? ['Beat 6 fighters in a row, best of 3 rounds each.', 'They get tougher: EASY, then NORMAL, then HARD.', 'Then face the VOID KING himself!', 'Score points — fast wins and perfects score more.']
-        : ['8 fighters, one bracket. Win 3 matches to take the cup!', 'Quarterfinal → Semifinal → Final.', 'Each match is best of 3 rounds.', 'Lose once and you are out of the tournament.'])
+        : ['Pick a bracket: 4, 8, 10, 12 or 16 fighters.', 'Odd sizes get BYEs — lucky draws skip round 1.', 'Each match is best of 3 rounds.', 'Lose once and you are out of the tournament.'])
         .forEach((l, i) => smallText(l, x + w / 2, y + 100 + i * 32, 19, '#fff'));
       smallText(arc ? (save.arcBest ? `BEST SCORE: ${save.arcBest}` : 'NO RECORD YET') : (save.tourWins ? `TOURNAMENTS WON: ${save.tourWins}` : 'NO TROPHIES YET'), x + w / 2, y + 250, 26, '#ffd23c');
       smallText('A D W S choose · Z / ENTER start · X / ESC back', W / 2, 690, 19, '#ddd');
@@ -5692,7 +5740,7 @@ const game = {
     this.drawHUD();
     if (this.mode === 'training' && !net.role) this.drawTraining();
     if (this.mode === 'arcade' && this.arc && this.phase !== 'over') smallText(`ARCADE  ·  FIGHT ${this.arc.fight + 1} / ${ARC_N}  ·  SCORE ${this.arc.score}`, W / 2, 104, 20, '#ffe082');
-    if (this.mode === 'tourney' && this.tour && this.phase !== 'over') smallText(`TOURNAMENT  ·  ${TOUR_ROUNDS[this.tour.r]}`, W / 2, 104, 20, '#90caf9');
+    if (this.mode === 'tourney' && this.tour && this.phase !== 'over') smallText(`TOURNAMENT  ·  ${this.tourRound(this.tour.r)}`, W / 2, 104, 20, '#90caf9');
     if (this.mode === 'timeatk' && this.ta && this.phase !== 'over') smallText(`TIME ATTACK  ·  FOE ${this.ta.i + 1} / ${TA_DIFF.length}  ·  ${fmtTime(this.ta.time)}`, W / 2, 104, 22, '#80deea');
     if (this.crazy && this.phase !== 'over') smallText(`CRAZY RULE: ${CRAZY.find(c => c[0] === this.crazy)[1]}`, W / 2, 104, 20, '#ff9ce6');
     if (this.mode === 'survival' && this.surv && this.phase !== 'over') smallText(`SURVIVAL  ·  FOES BEATEN: ${this.surv.wins}`, W / 2, 104, 20, '#ff8a80');
@@ -5748,7 +5796,7 @@ const game = {
       }
     } else if (this.phase === 'over' && this.mode === 'tourney') {
       const won = this.champ === p1, T = this.tour;
-      bigText(won ? (T.champ === T.char ? 'CHAMPION!' : `${TOUR_ROUNDS[T.r - 1] || 'MATCH'} WON!`) : 'ELIMINATED', 100, 250, won ? '#7dff8a' : '#ffffff', won ? '#14301a' : '#961e23', pt * 3);
+      bigText(won ? (T.champ === T.char ? 'CHAMPION!' : `${T.r > 0 ? this.tourRound(T.r - 1) : 'MATCH'} WON!`) : 'ELIMINATED', 100, 250, won ? '#7dff8a' : '#ffffff', won ? '#14301a' : '#961e23', pt * 3);
       if (pt > 1) smallText(isTouch ? 'P: SEE THE BRACKET' : 'ENTER: SEE THE BRACKET', W / 2, 340, 26, '#ffd23c', 'center', 0.6 + 0.4 * Math.sin(this.t * 4));
     } else if (this.phase === 'over' && this.mode === 'timeatk') {
       const ta = this.ta, blink = 0.6 + 0.4 * Math.sin(this.t * 4);
@@ -6225,7 +6273,7 @@ canvas.addEventListener('pointerdown', e => {
   if (isTouch && game.musicBtn() && inside(game.musicBtn())) { setMusic(!musicOn); sfx.blip(); return; }
   if (game.screen === 'fight' && game.mode === 'training' && !game.paused && inside(game.dummyBtn())) { pressed.add('KeyR'); return; }
   if (game.screen === 'controls') return game.clickControls(x, y);
-  if (game.screen === 'bracket') return game.bracketGo();
+  if (game.screen === 'bracket') return game.bracketClick(x, y);
   if (game.screen === 'title') {
     game.menuRects.forEach((rc, i) => { if (inside(rc)) { game.menuSel = i; game.choose(i); } });
     return;
