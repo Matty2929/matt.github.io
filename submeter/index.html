@@ -1,0 +1,1602 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Submeter Bill Split</title>
+<meta name="description" content="Split the monthly Meralco bill between the main house and the submeter.">
+<meta name="theme-color" content="#e8ecef">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b6c80'/%3E%3Cpath d='M18 4 8 18h7l-1 10 10-14h-7z' fill='%23fff'/%3E%3C/svg%3E">
+<style>
+  :root {
+    color-scheme: light;
+    --page: #e8ecef;
+    --paper: #ffffff;
+    --ink: #1b1d20;
+    --muted: #5d636a;
+    --line: #c9ced3;
+    --rule: #33373c;
+    --panel: #cfeaef;
+    --panel-line: #2a9fb3;
+    --accent: #0b6c80;
+    --track: #9fb4ba;
+    --warn-bg: #fdf2d0;
+    --warn-ink: #6f4e00;
+    --error-bg: #fbe3e0;
+    --error-ink: #96231a;
+    --font: Bahnschrift, "DIN Alternate", "Roboto Condensed", "Arial Narrow", system-ui, sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0;
+    background: var(--page);
+    color: var(--ink);
+    font: 15px/1.45 var(--font);
+    -webkit-text-size-adjust: 100%;
+  }
+  .wrap {
+    max-width: 1000px;
+    margin: 24px auto;
+    padding: 28px;
+    background: var(--paper);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+  }
+  @media (max-width: 640px) {
+    .wrap { margin: 0; padding: 20px 16px 28px; box-shadow: none; }
+  }
+
+  header { margin-bottom: 20px; }
+  h1 { margin: 0; font-size: 1.75rem; font-weight: 700; line-height: 1.15; }
+  header p { margin: 2px 0 0; color: var(--muted); font-size: 0.875rem; }
+  h2 { margin: 0 0 12px; font-size: 1.125rem; font-weight: 700; }
+  .summary-title { margin: 18px 0 6px; font-size: 1.0625rem; font-weight: 700; }
+
+  .tabs { display: flex; gap: 20px; margin-top: 14px; border-bottom: 2px solid var(--rule); }
+  .tabs a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    margin-bottom: -2px;
+    border-bottom: 4px solid transparent;
+    color: var(--muted);
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .tabs a[aria-current="page"] { border-bottom-color: var(--panel-line); color: var(--ink); }
+
+  .layout { display: grid; gap: 28px; align-items: start; }
+  @media (min-width: 800px) {
+    .layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); }
+    .result { position: sticky; top: 16px; }
+  }
+
+  fieldset { border: 0; margin: 0 0 22px; padding: 0; min-width: 0; }
+  fieldset:last-of-type { margin-bottom: 0; }
+  legend {
+    display: block;
+    width: 100%;
+    padding: 0 0 4px;
+    margin-bottom: 10px;
+    border-bottom: 1px solid var(--rule);
+    font-size: 1rem;
+    font-weight: 700;
+  }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 18px; align-items: end; }
+  .field { display: block; min-width: 0; }
+  .field-full { margin-top: 12px; }
+  .field > span { display: block; font-size: 0.8125rem; color: var(--muted); }
+  .hint { margin: 8px 0 0; font-size: 0.8125rem; color: var(--muted); }
+  .hint div + div { margin-top: 2px; }
+
+  input, select, button { font: inherit; color: inherit; }
+  input, select {
+    width: 100%;
+    min-height: 40px;
+    padding: 4px 2px;
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    font-size: 1.0625rem;
+    font-weight: 600;
+  }
+  input:hover, select:hover { border-bottom-color: var(--muted); }
+  input::placeholder { color: var(--line); font-weight: 400; }
+  input:focus-visible, select:focus-visible, button:focus-visible, summary:focus-visible, a:focus-visible {
+    outline: 2px solid var(--panel-line);
+    outline-offset: 1px;
+  }
+  input.meter { letter-spacing: 0.02em; }
+  input.meter[readonly] { color: var(--muted); border-bottom-style: dashed; cursor: not-allowed; }
+
+  button {
+    min-height: 44px;
+    padding: 8px 14px;
+    background: transparent;
+    border: 1px solid var(--rule);
+    border-radius: 6px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button:hover { background: var(--page); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #ffffff; }
+  button.primary:hover { background: #095a6b; }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  button:disabled:hover { background: transparent; }
+  button.primary:disabled:hover { background: var(--accent); }
+
+  .hint a, .link-button { color: var(--accent); font-weight: 600; }
+  .link-button {
+    min-height: 0;
+    padding: 0;
+    background: none;
+    border: 0;
+    border-radius: 0;
+    font-size: inherit;
+    text-decoration: underline;
+  }
+  .link-button:hover { background: none; }
+
+  .panel-top { padding: 16px 16px 12px; background: var(--panel); border-radius: 10px 10px 0 0; }
+  .result:has(#output[hidden]) .panel-top { padding-bottom: 16px; border-radius: 10px; }
+  .pay-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 4px; }
+  .pay-top h2 { margin: 0; }
+  .pay-month { text-align: right; }
+  .pay-month span { display: block; font-size: 0.75rem; color: var(--muted); }
+  .pay-month strong { font-size: 1.0625rem; }
+  .pay-panel { padding: 0 16px 16px; background: var(--panel); border-radius: 0 0 10px 10px; }
+  .pay-boxes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .pay-boxes.single { grid-template-columns: 1fr; }
+  .pay-boxes:not(.single) .amount { font-size: 1.875rem; }
+  @media (max-width: 480px) { .pay-boxes { grid-template-columns: 1fr; } }
+  .pay-box { padding: 10px 14px; background: var(--panel); border: 2px solid var(--panel-line); border-radius: 8px; }
+  .meter-switch { display: inline-flex; margin-bottom: 18px; border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; }
+  .meter-switch button { border: 0; border-radius: 0; }
+  .meter-switch button + button { border-left: 1px solid var(--rule); }
+  .meter-switch button[aria-pressed="true"] { background: var(--accent); color: #ffffff; }
+  .pay-other { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; margin-top: 12px; }
+
+  .eyebrow { margin: 0; font-size: 0.875rem; color: var(--ink); }
+  .amount {
+    margin: 0;
+    font-size: 2.5rem;
+    line-height: 1.15;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+  .pay-other .amount { font-size: 1.375rem; }
+
+  .bar { display: flex; gap: 2px; height: 8px; margin: 12px 0 4px; overflow: hidden; background: var(--paper); }
+  .bar div { min-width: 2px; }
+  .bar .sub { background: var(--accent); }
+  .bar .sub2 { background: #4fb0c2; }
+  .bar .main { background: var(--track); }
+  .bar-legend { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+  dl { margin: 0; }
+  dl > div { display: flex; justify-content: space-between; gap: 16px; padding: 3px 0 3px 12px; }
+  dt { color: var(--muted); font-size: 0.9375rem; font-style: italic; }
+  dd { margin: 0; text-align: right; font-size: 0.9375rem; font-variant-numeric: tabular-nums; }
+  dl > div.total { margin-top: 10px; padding: 8px 0; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+  dl > div.total dt { color: var(--ink); font-style: normal; font-weight: 700; }
+  dl > div.total dd { font-weight: 700; }
+
+  .alert { margin: 8px 0; padding: 8px 10px; border-radius: 6px; font-size: 0.875rem; }
+  .alert.warn { background: var(--warn-bg); color: var(--warn-ink); }
+  .alert.error { background: var(--error-bg); color: var(--error-ink); }
+  .empty { margin: 0; color: var(--muted); }
+  .panel-top .empty { margin-top: 8px; color: var(--ink); }
+
+  .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
+  .status { min-height: 1.45em; margin: 8px 0 0; font-size: 0.875rem; color: var(--muted); }
+
+  .card.history { margin-top: 24px; padding: 14px 16px; border: 1px solid var(--rule); border-radius: 10px; }
+  .history-list { list-style: none; margin: 0; padding: 0; }
+  .bill {
+    display: grid;
+    grid-template-columns: minmax(0, 1.3fr) repeat(3, minmax(0, 1fr)) auto;
+    gap: 6px 14px;
+    align-items: center;
+    padding: 8px 0;
+    border-top: 1px solid var(--line);
+  }
+  .bill-month { background: none; border: 0; padding: 0; min-height: 44px; text-align: left; color: inherit; font-weight: 400; }
+  .bill-month:hover { background: none; }
+  .bill-month strong { display: block; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+  .bill-month small { display: block; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .money small { display: block; font-size: 0.75rem; color: var(--muted); }
+  .money span { font-variant-numeric: tabular-nums; font-weight: 700; }
+  .bill-tools { display: flex; align-items: center; gap: 8px; }
+  .paid { display: flex; align-items: center; gap: 6px; min-height: 44px; font-size: 0.875rem; cursor: pointer; }
+  .paid input { width: 20px; min-height: 20px; height: 20px; accent-color: var(--accent); }
+  .remove { padding: 6px 10px; font-size: 0.875rem; font-weight: 400; color: var(--muted); border-color: var(--line); }
+  @media (max-width: 560px) {
+    .bill { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .bill-month, .bill-tools { grid-column: 1 / -1; }
+    .bill-tools { justify-content: space-between; }
+    .amount { font-size: 2.125rem; }
+  }
+
+  summary { min-height: 40px; display: flex; align-items: center; cursor: pointer; font-weight: 700; }
+  summary::before { content: "▸"; margin-right: 8px; color: var(--muted); }
+  details[open] summary::before { content: "▾"; }
+  .details-body { display: grid; gap: 16px; padding-top: 8px; }
+  .file-buttons { display: flex; flex-wrap: wrap; gap: 10px; }
+
+  .photo-preview {
+    display: block;
+    width: 100%;
+    max-height: 240px;
+    margin-bottom: 10px;
+    object-fit: contain;
+    background: var(--page);
+    border: 1px solid var(--line);
+  }
+  #readSave { width: 100%; margin-top: 18px; }
+  .reminder { margin: 0 0 18px; }
+
+  .reading {
+    display: grid;
+    grid-template-columns: 72px minmax(0, 1fr);
+    gap: 8px 12px;
+    align-items: center;
+    padding: 10px 0;
+    border-top: 1px solid var(--line);
+  }
+  .thumb, .no-photo {
+    width: 72px;
+    height: 72px;
+    min-height: 0;
+    padding: 0;
+    overflow: hidden;
+    border-radius: 4px;
+  }
+  .thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .no-photo {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px dashed var(--muted);
+    color: var(--muted);
+    font-size: 0.75rem;
+    text-align: center;
+  }
+  .reading-info strong { display: block; }
+  .reading-info .value { font-size: 1.125rem; font-weight: 700; }
+  .reading-info small { display: block; color: var(--muted); font-size: 0.8125rem; }
+  .reading-tools { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
+  .reading-tools button { padding: 6px 12px; font-size: 0.875rem; font-weight: 400; border-color: var(--line); }
+
+  .doc-note { margin: 18px 0 0; color: var(--muted); font-size: 0.75rem; text-align: center; }
+
+  dialog {
+    width: min(92vw, 860px);
+    padding: 14px;
+    background: var(--paper);
+    border: 1px solid var(--rule);
+    border-radius: 10px;
+    color: var(--ink);
+  }
+  dialog::backdrop { background: rgba(0, 0, 0, 0.7); }
+  dialog img { display: block; max-width: 100%; max-height: 70vh; margin: 0 auto; }
+  dialog p { margin: 10px 0; color: var(--muted); font-size: 0.875rem; }
+  .dialog-actions { display: flex; justify-content: flex-end; gap: 10px; }
+  .button-link {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 8px 14px;
+    border: 1px solid var(--rule);
+    border-radius: 6px;
+    color: inherit;
+    font-weight: 600;
+    text-decoration: none;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Submeter Bill Split</h1>
+    <p>One Meralco bill, split by submeter.</p>
+    <nav class="tabs" aria-label="Pages">
+      <a href="#bills" id="navBill">Bill</a>
+      <a href="#readings" id="navReadings">Readings</a>
+    </nav>
+  </header>
+
+  <div id="viewBill">
+  <div class="layout">
+    <form id="form" novalidate autocomplete="off">
+      <fieldset>
+        <legend>Billing month</legend>
+        <div class="row">
+          <label class="field"><span>Month</span><select id="month"></select></label>
+          <label class="field"><span>Year</span><select id="year"></select></label>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Meralco bill</legend>
+        <div class="row">
+          <label class="field"><span>Charges for this billing period (₱)</span><input id="bill" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00"></label>
+          <label class="field"><span>Actual consumption (kWh)</span><input id="totalKwh" type="number" inputmode="decimal" min="0" step="any" placeholder="0"></label>
+        </div>
+        <label class="field field-full"><span>Your rate this month (₱ per kWh)</span><input id="rate" type="number" inputmode="decimal" min="0" step="any" placeholder="0.00"></label>
+        <p class="hint" id="rateHint" hidden></p>
+      </fieldset>
+
+      <fieldset>
+        <legend id="subLegend">Submeter 1 reading</legend>
+        <div class="row">
+          <label class="field"><span>Previous</span><input class="meter" id="previous" type="number" inputmode="decimal" min="0" step="any" placeholder="00000"></label>
+          <label class="field"><span>Current</span><input class="meter" id="current" type="number" inputmode="decimal" min="0" step="any" placeholder="00000"></label>
+        </div>
+        <div class="hint" id="previousHint"></div>
+      </fieldset>
+
+      <fieldset>
+        <legend id="sub2Legend">Submeter 2 reading</legend>
+        <div class="row">
+          <label class="field"><span>Previous</span><input class="meter" id="previous2" type="number" inputmode="decimal" min="0" step="any" placeholder="00000"></label>
+          <label class="field"><span>Current</span><input class="meter" id="current2" type="number" inputmode="decimal" min="0" step="any" placeholder="00000"></label>
+        </div>
+        <div class="hint" id="previousHint2"></div>
+      </fieldset>
+
+    </form>
+
+    <section class="result" aria-labelledby="resultTitle" aria-live="polite">
+      <div class="panel-top">
+        <div class="pay-top">
+          <h2 id="resultTitle">This month's split</h2>
+          <div class="pay-month"><span>Billing month</span><strong id="billMonthLabel"></strong></div>
+        </div>
+        <div id="alerts"></div>
+        <p class="empty" id="empty">Enter the charges, your rate this month and the submeter readings to see who pays what.</p>
+      </div>
+
+      <div id="output" hidden>
+        <div class="pay-panel">
+          <div class="pay-boxes" id="payBoxes">
+            <div class="pay-box">
+              <p class="eyebrow" id="subLabel"></p>
+              <p class="amount sub" id="subAmount"></p>
+            </div>
+            <div class="pay-box" id="sub2Box">
+              <p class="eyebrow" id="sub2Label"></p>
+              <p class="amount sub" id="sub2Amount"></p>
+            </div>
+          </div>
+          <div class="pay-other">
+            <p class="eyebrow" id="mainLabel"></p>
+            <p class="amount" id="mainAmount"></p>
+          </div>
+          <div class="bar" aria-hidden="true"><div class="sub" id="barSub"></div><div class="sub2" id="barSub2"></div><div class="main" id="barMain"></div></div>
+          <div class="bar-legend"><span id="legendSub"></span><span id="legendSub2"></span><span id="legendMain"></span></div>
+        </div>
+
+        <h3 class="summary-title">Bill computation summary</h3>
+        <dl>
+          <div><dt id="subUsageLabel">Submeter 1 usage</dt><dd id="subUsage"></dd></div>
+          <div id="sub2UsageRow"><dt id="sub2UsageLabel">Submeter 2 usage</dt><dd id="sub2Usage"></dd></div>
+          <div id="mainUsageRow"><dt>Main house usage</dt><dd id="mainUsage"></dd></div>
+          <div><dt>Your rate this month</dt><dd id="rateValue"></dd></div>
+          <div class="total"><dt>Charges for this billing period</dt><dd id="billTotal"></dd></div>
+        </dl>
+      </div>
+
+      <div class="actions">
+        <button type="button" class="primary" id="save" disabled>Save bill</button>
+        <button type="button" id="copy" disabled>Copy message</button>
+      </div>
+      <p class="status" id="status" role="status"></p>
+    </section>
+  </div>
+
+  <section class="card history" aria-labelledby="historyTitle">
+    <h2 id="historyTitle">Saved bills</h2>
+    <p class="empty" id="historyEmpty">No bills saved yet. Saved bills fill in next month's previous reading for you.</p>
+    <ul class="history-list" id="historyList"></ul>
+  </section>
+  </div>
+
+  <div id="viewReadings" hidden>
+    <p class="alert warn reminder" id="readReminder" hidden></p>
+    <div class="meter-switch" role="group" aria-label="Which submeter">
+      <button type="button" id="meterBtn1" aria-pressed="true">Submeter 1</button>
+      <button type="button" id="meterBtn2" aria-pressed="false">Submeter 2</button>
+    </div>
+    <div class="layout">
+      <form id="readForm" novalidate autocomplete="off">
+        <h2 id="readFormTitle">Save a reading</h2>
+        <fieldset>
+          <legend>Reading month</legend>
+          <div class="row">
+            <label class="field"><span>Month</span><select id="readMonth"></select></label>
+            <label class="field"><span>Year</span><select id="readYear"></select></label>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend id="readLegend">Submeter 1 reading</legend>
+          <div class="row">
+            <label class="field"><span>Date read</span><input id="readDate" type="date"></label>
+            <label class="field"><span>Reading (kWh)</span><input class="meter" id="readValue" type="number" inputmode="decimal" min="0" step="any" placeholder="00000"></label>
+          </div>
+          <p class="hint" id="readCheck" hidden></p>
+        </fieldset>
+
+        <div id="readAlerts"></div>
+
+        <fieldset>
+          <legend>Photo proof</legend>
+          <img class="photo-preview" id="photoPreview" alt="Selected submeter photo" hidden>
+          <div class="file-buttons">
+            <button type="button" id="photoBtn">Add photo</button>
+            <button type="button" id="photoRemove" hidden>Remove photo</button>
+            <input type="file" id="photoFile" accept="image/*" hidden>
+          </div>
+          <p class="hint">Take the photo close enough that the meter digits are easy to read.</p>
+        </fieldset>
+
+        <button type="button" class="primary" id="readSave" disabled>Save reading</button>
+        <p class="status" id="readStatus" role="status"></p>
+      </form>
+
+      <section aria-labelledby="readListTitle">
+        <h2 id="readListTitle">Reading record</h2>
+        <p class="empty" id="readEmpty">No readings saved yet. Save last month's reading too, so this month's usage can be worked out.</p>
+        <ul class="history-list" id="readList"></ul>
+      </section>
+    </div>
+  </div>
+
+  <section class="card history">
+    <details>
+      <summary>Names and backup</summary>
+      <div class="details-body">
+        <div class="row">
+          <label class="field"><span>Main house</span><input id="mainName" maxlength="40"></label>
+          <label class="field"><span>Submeter 1</span><input id="subName" maxlength="40"></label>
+          <label class="field"><span>Submeter 2</span><input id="sub2Name" maxlength="40"></label>
+        </div>
+        <div>
+          <p class="hint">Bills, readings and photos stay only in this browser on this device. They are not uploaded anywhere. Download a backup regularly to keep them safe or move them to another device.</p>
+          <div class="file-buttons" style="margin-top:10px">
+            <button type="button" id="exportBtn">Download backup</button>
+            <button type="button" id="importBtn">Restore backup</button>
+            <input type="file" id="importFile" accept="application/json,.json" hidden>
+          </div>
+          <p class="status" id="backupStatus" role="status"></p>
+        </div>
+      </div>
+    </details>
+  </section>
+
+  <p class="doc-note"></p>
+</div>
+
+<dialog id="photoDialog" aria-labelledby="photoCaption">
+  <img id="photoLarge" alt="">
+  <p id="photoCaption"></p>
+  <div class="dialog-actions">
+    <a class="button-link" id="photoDownload">Download</a>
+    <button type="button" id="photoClose">Close</button>
+  </div>
+</dialog>
+
+<script>
+(function () {
+  'use strict';
+
+  var STORAGE_KEY = 'submeter-bill-split-v1';
+  var READING_DAY = '26';
+  var PHOTO_MAX_SIZE = 1600;
+  var PHOTO_MAX_BYTES = 900 * 1024; // Keeps browser storage small.
+  var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
+    'August', 'September', 'October', 'November', 'December'];
+
+  var $ = function (id) { return document.getElementById(id); };
+  var el = {};
+  ['form', 'month', 'year', 'bill', 'totalKwh', 'previous', 'current', 'rate', 'rateHint', 'previousHint',
+    'alerts', 'empty', 'output', 'subLabel', 'subAmount', 'mainLabel', 'mainAmount', 'barSub',
+    'barMain', 'legendSub', 'legendMain', 'subUsage', 'mainUsageRow', 'mainUsage', 'billTotal',
+    'rateValue', 'billMonthLabel', 'save', 'copy', 'status', 'historyEmpty',
+    'historyList', 'mainName', 'subName', 'exportBtn', 'importBtn', 'importFile', 'backupStatus',
+    'navBill', 'navReadings', 'viewBill', 'viewReadings', 'readReminder', 'readForm', 'readFormTitle',
+    'readMonth', 'readYear', 'readDate', 'readValue', 'readCheck', 'readAlerts', 'photoPreview',
+    'photoBtn', 'photoRemove', 'photoFile', 'readSave', 'readStatus', 'readEmpty', 'readList',
+    'photoDialog', 'photoLarge', 'photoCaption', 'photoDownload', 'photoClose',
+    'previous2', 'current2', 'previousHint2', 'subLegend', 'sub2Legend', 'payBoxes', 'sub2Box',
+    'sub2Label', 'sub2Amount', 'barSub2', 'legendSub2', 'subUsageLabel', 'sub2UsageRow',
+    'sub2UsageLabel', 'sub2Usage', 'sub2Name', 'meterBtn1', 'meterBtn2', 'readLegend', 'readListTitle'
+  ].forEach(function (id) { el[id] = $(id); });
+
+  var state = { bills: [], readings: [], mainName: 'Main house', subName: 'Submeter 1', sub2Name: 'Submeter 2' };
+  var readMeter = 1;
+  var showingSaved = false;
+  var current = null;
+  var pendingPhoto = null;
+  var removePhoto = false;
+  var photoBusy = false;
+  var previewUrl = null;
+  var dialogUrl = null;
+  var thumbUrls = [];
+  var readRenderId = 0;
+
+  function loadState() {
+    try {
+      var saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+      if (saved) applyData(saved);
+    } catch (e) { /* storage blocked or corrupt: start empty */ }
+  }
+
+  function persist() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function isAmount(v) { return typeof v === 'number' && isFinite(v) && v >= 0; }
+
+  // Submeter 2 is optional: bills saved before it existed have no readings for it.
+  function hasSub2(b) { return b.previous2 !== null && b.previous2 !== undefined; }
+
+  function validBill(b) {
+    return b && typeof b.period === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(b.period) &&
+      isAmount(b.bill) && isAmount(b.previous) && isAmount(b.current) && isAmount(b.rate) &&
+      b.current >= b.previous && (b.totalKwh === null || isAmount(b.totalKwh)) &&
+      (!hasSub2(b) || (isAmount(b.previous2) && isAmount(b.current2) && b.current2 >= b.previous2));
+  }
+
+  function validReading(r) {
+    return r && typeof r.period === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(r.period) &&
+      typeof r.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.date) && isAmount(r.value) &&
+      (r.meter === undefined || r.meter === 1 || r.meter === 2);
+  }
+
+  function cleanBill(b) {
+    return {
+      period: b.period, bill: b.bill, totalKwh: b.totalKwh, previous: b.previous,
+      current: b.current, previous2: hasSub2(b) ? b.previous2 : null, current2: hasSub2(b) ? b.current2 : null,
+      rate: b.rate, paid: b.paid === true
+    };
+  }
+
+  function cleanReading(r) {
+    return {
+      period: r.period, meter: r.meter === 2 ? 2 : 1, date: r.date, value: r.value, photo: r.photo === true,
+      savedAt: typeof r.savedAt === 'string' ? r.savedAt : null,
+      editedAt: typeof r.editedAt === 'string' ? r.editedAt : null
+    };
+  }
+
+  // Shared by startup and Restore backup, so bad data can't break rendering.
+  function applyData(data) {
+    if (Array.isArray(data.bills)) state.bills = data.bills.filter(validBill).map(cleanBill);
+    if (Array.isArray(data.readings)) state.readings = data.readings.filter(validReading).map(cleanReading);
+    if (typeof data.mainName === 'string' && data.mainName.trim()) state.mainName = data.mainName.slice(0, 40);
+    if (typeof data.subName === 'string' && data.subName.trim()) state.subName = data.subName.slice(0, 40);
+    if (typeof data.sub2Name === 'string' && data.sub2Name.trim()) state.sub2Name = data.sub2Name.slice(0, 40);
+    // Older saves and backups stored earlier default names.
+    if (state.subName === 'Submeter family' || state.subName === 'Submeter') state.subName = 'Submeter 1';
+  }
+
+  function meterName(meter) { return meter === 2 ? state.sub2Name : state.subName; }
+
+  // Submeter 1 keeps the plain month as its photo key, so photos saved before Submeter 2 still load.
+  function photoKey(record) { return record.meter === 2 ? record.period + '/2' : record.period; }
+
+  function round(n) { return Math.round((n + Number.EPSILON) * 100) / 100; }
+
+  function peso(n) {
+    return (n < 0 ? '-₱' : '₱') + Math.abs(n).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function num(n) { return n.toLocaleString('en-PH', { maximumFractionDigits: 2 }); }
+
+  function kwh(n) { return num(n) + ' kWh'; }
+
+  function periodLabel(period) {
+    var parts = period.split('-');
+    return MONTHS[Number(parts[1]) - 1] + ' ' + parts[0];
+  }
+
+  function periodOf(month, year) {
+    return year.value + '-' + String(Number(month.value) + 1).padStart(2, '0');
+  }
+
+  function selectedPeriod() { return periodOf(el.month, el.year); }
+
+  function shortDate(iso) {
+    var parts = iso.split('-');
+    return new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]))
+      .toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' });
+  }
+
+  function dateTime(iso) {
+    return new Date(iso).toLocaleString('en-PH', {
+      month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit'
+    });
+  }
+
+  function todayISO() {
+    var now = new Date();
+    return now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' +
+      String(now.getDate()).padStart(2, '0');
+  }
+
+  function findReading(period, meter) {
+    for (var i = 0; i < state.readings.length; i++) {
+      var r = state.readings[i];
+      if (r.period === period && r.meter === meter) return r;
+    }
+    return null;
+  }
+
+  function readingsNewestFirst(meter) {
+    return state.readings
+      .filter(function (r) { return !meter || r.meter === meter; })
+      .sort(function (a, b) { return a.period < b.period ? 1 : -1; });
+  }
+
+  function readingBefore(period, meter) {
+    return readingsNewestFirst(meter).filter(function (r) { return r.period < period; })[0] || null;
+  }
+
+  function readingAfter(period, meter) {
+    return readingsNewestFirst(meter).filter(function (r) { return r.period > period; }).pop() || null;
+  }
+
+  function readNumber(input) {
+    if (input.value.trim() === '') return null;
+    var n = Number(input.value);
+    return isFinite(n) ? n : null;
+  }
+
+  function findBill(period) {
+    for (var i = 0; i < state.bills.length; i++) {
+      if (state.bills[i].period === period) return state.bills[i];
+    }
+    return null;
+  }
+
+  function latestBefore(period) {
+    return state.bills
+      .filter(function (b) { return b.period < period; })
+      .sort(function (a, b) { return a.period < b.period ? 1 : -1; })[0] || null;
+  }
+
+  // Pure split: each submeter pays its metered kWh x the month's rate, the main house pays what's left.
+  function compute(input) {
+    var subKwh = round(input.current - input.previous);
+    var subAmount = round(subKwh * input.rate);
+    var has2 = hasSub2(input);
+    var sub2Kwh = has2 ? round(input.current2 - input.previous2) : 0;
+    var sub2Amount = has2 ? round(sub2Kwh * input.rate) : 0;
+    var result = {
+      subKwh: subKwh,
+      subAmount: subAmount,
+      has2: has2,
+      sub2Kwh: sub2Kwh,
+      sub2Amount: sub2Amount,
+      mainAmount: round(input.bill - subAmount - sub2Amount),
+      mainKwh: null
+    };
+    if (input.totalKwh) result.mainKwh = round(input.totalKwh - subKwh - sub2Kwh);
+    return result;
+  }
+
+  function readForm() {
+    return {
+      period: selectedPeriod(),
+      bill: readNumber(el.bill),
+      totalKwh: readNumber(el.totalKwh),
+      previous: readNumber(el.previous),
+      current: readNumber(el.current),
+      previous2: readNumber(el.previous2),
+      current2: readNumber(el.current2),
+      rate: readNumber(el.rate)
+    };
+  }
+
+  function ratePeso(n) {
+    return '₱' + n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+  }
+
+  function addAlert(kind, text, target) {
+    var p = document.createElement('p');
+    p.className = 'alert ' + kind;
+    p.textContent = text;
+    (target || el.alerts).appendChild(p);
+  }
+
+  function render() {
+    var input = readForm();
+    el.alerts.textContent = '';
+    el.billMonthLabel.textContent = periodLabel(input.period);
+    current = null;
+
+    // A quick check against the rate printed on the bill.
+    var billRate = input.bill !== null && input.bill >= 0 && input.totalKwh > 0 ? input.bill / input.totalKwh : null;
+    el.rateHint.hidden = billRate === null;
+    if (billRate !== null) el.rateHint.textContent = 'These numbers work out to ' + peso(billRate) + ' per kWh.';
+
+    var negative = [input.bill, input.totalKwh, input.previous, input.current, input.previous2, input.current2, input.rate]
+      .some(function (v) { return v !== null && v < 0; });
+    // Submeter 2 counts only when both of its readings are filled in; one alone is a mistake.
+    var half2 = (input.previous2 === null) !== (input.current2 === null);
+    var complete = input.bill !== null && input.previous !== null && input.current !== null && input.rate !== null && !half2;
+    var backwards = input.previous !== null && input.current !== null && input.current < input.previous;
+    var backwards2 = input.previous2 !== null && input.current2 !== null && input.current2 < input.previous2;
+
+    if (negative) addAlert('error', 'Amounts and readings cannot be negative.');
+    if (backwards) addAlert('error', 'The current ' + state.subName + ' reading is lower than the previous one. Check both numbers.');
+    if (backwards2) addAlert('error', 'The current ' + state.sub2Name + ' reading is lower than the previous one. Check both numbers.');
+    if (half2) addAlert('warn', 'Enter both ' + state.sub2Name + ' readings, or leave both blank if it is not in use.');
+
+    if (!complete || negative || backwards || backwards2) {
+      el.output.hidden = true;
+      el.empty.hidden = negative || backwards || backwards2 || half2;
+      el.save.disabled = true;
+      el.copy.disabled = true;
+      return;
+    }
+
+    var r = compute(input);
+    current = { input: input, result: r };
+
+    if (r.mainKwh !== null && r.mainKwh < 0) {
+      addAlert('warn', 'The submeters used more kWh than the whole Meralco bill. Check the readings and total kWh. The submeters may also cover a different date range than the bill.');
+    }
+    if (r.mainAmount < 0) {
+      addAlert('warn', 'The submeter charges are bigger than the whole Meralco bill, so the main house amount is negative. Check the numbers.');
+    }
+    var savedBill = findBill(input.period);
+    if (savedBill && (el.previous.readOnly || el.current.readOnly) &&
+        (savedBill.previous !== input.previous || savedBill.current !== input.current)) {
+      addAlert('warn', 'The saved bill used ' + state.subName + ' readings ' + num(savedBill.previous) + ' to ' + num(savedBill.current) + ', which no longer match the reading record. Press Save bill to update it.');
+    }
+    if (savedBill && (el.previous2.readOnly || el.current2.readOnly) &&
+        (savedBill.previous2 !== input.previous2 || savedBill.current2 !== input.current2)) {
+      addAlert('warn', 'The saved bill used different ' + state.sub2Name + ' readings than the reading record. Press Save bill to update it.');
+    }
+
+    el.empty.hidden = true;
+    el.output.hidden = false;
+    el.save.disabled = false;
+    el.copy.disabled = false;
+
+    el.subLabel.textContent = state.subName + ' pays';
+    el.subAmount.textContent = peso(r.subAmount);
+    el.sub2Box.hidden = !r.has2;
+    el.payBoxes.classList.toggle('single', !r.has2);
+    el.sub2Label.textContent = state.sub2Name + ' pays';
+    el.sub2Amount.textContent = peso(r.sub2Amount);
+    el.mainLabel.textContent = state.mainName + ' pays';
+    el.mainAmount.textContent = peso(r.mainAmount);
+
+    var share = function (amount) { return input.bill > 0 ? Math.min(Math.max(amount / input.bill, 0), 1) : 0; };
+    var subShare = share(r.subAmount);
+    var sub2Share = Math.min(share(r.sub2Amount), 1 - subShare);
+    el.barSub.style.flexGrow = subShare;
+    el.barSub2.style.flexGrow = sub2Share;
+    el.barSub2.hidden = !r.has2;
+    el.barMain.style.flexGrow = 1 - subShare - sub2Share;
+    var subPct = Math.round(subShare * 100);
+    var sub2Pct = Math.round(sub2Share * 100);
+    el.legendSub.textContent = state.subName + ' ' + subPct + '%';
+    el.legendSub2.textContent = state.sub2Name + ' ' + sub2Pct + '%';
+    el.legendSub2.hidden = !r.has2;
+    el.legendMain.textContent = state.mainName + ' ' + (100 - subPct - sub2Pct) + '%';
+
+    el.subUsageLabel.textContent = state.subName + ' usage';
+    el.subUsage.textContent = kwh(r.subKwh) + ' × ' + ratePeso(input.rate);
+    el.sub2UsageRow.hidden = !r.has2;
+    el.sub2UsageLabel.textContent = state.sub2Name + ' usage';
+    el.sub2Usage.textContent = kwh(r.sub2Kwh) + ' × ' + ratePeso(input.rate);
+    el.mainUsageRow.hidden = r.mainKwh === null;
+    if (r.mainKwh !== null) el.mainUsage.textContent = kwh(r.mainKwh);
+    el.billTotal.textContent = peso(input.bill);
+    el.rateValue.textContent = ratePeso(input.rate) + ' per kWh';
+  }
+
+  function setStatus(text, target) {
+    var node = target || el.status;
+    node.textContent = text;
+    clearTimeout(node.statusTimer);
+    node.statusTimer = setTimeout(function () { node.textContent = ''; }, 5000);
+  }
+
+  function setYears(extra) {
+    var now = new Date().getFullYear();
+    var years = [now - 3, now - 2, now - 1, now, now + 1];
+    state.bills.concat(state.readings).forEach(function (b) { years.push(Number(b.period.slice(0, 4))); });
+    if (extra) years.push(extra);
+    var unique = years.filter(function (y, i) { return years.indexOf(y) === i; }).sort();
+    [el.year, el.readYear].forEach(function (select) {
+      var chosen = select.value;
+      select.textContent = '';
+      unique.forEach(function (y) {
+        var o = document.createElement('option');
+        o.value = o.textContent = String(y);
+        select.appendChild(o);
+      });
+      if (chosen) select.value = chosen;
+    });
+  }
+
+  function hintLine(hint, text, record) {
+    var line = document.createElement('div');
+    line.textContent = text;
+    if (record && record.photo) {
+      var view = document.createElement('button');
+      view.type = 'button';
+      view.className = 'link-button';
+      view.textContent = 'View photo';
+      view.addEventListener('click', function () { openPhoto(record); });
+      line.appendChild(document.createTextNode(' '));
+      line.appendChild(view);
+    }
+    hint.appendChild(line);
+  }
+
+  function meterFields(meter) {
+    return meter === 2
+      ? { prev: el.previous2, cur: el.current2, hint: el.previousHint2, prevKey: 'previous2', curKey: 'current2' }
+      : { prev: el.previous, cur: el.current, hint: el.previousHint, prevKey: 'previous', curKey: 'current' };
+  }
+
+  // Readings on record fill the meter fields and lock them, so the bill always traces to a saved reading.
+  function applyRecords(period, saved) {
+    [1, 2].forEach(function (meter) {
+      var f = meterFields(meter);
+      var record = findReading(period, meter);
+      var before = readingBefore(period, meter);
+      var billBefore = latestBefore(period);
+      var billPrevious = billBefore ? billBefore[f.curKey] : null;
+      var billNewer = billBefore && billPrevious !== null && (!before || billBefore.period > before.period);
+      var useBefore = before && !billNewer;
+
+      f.prev.readOnly = !!useBefore;
+      f.cur.readOnly = !!record;
+      if (useBefore) f.prev.value = before.value;
+      else if (billNewer && !saved) f.prev.value = billPrevious;
+      if (record) f.cur.value = record.value;
+
+      f.hint.textContent = '';
+      if (useBefore) {
+        hintLine(f.hint, 'Previous: from the ' + shortDate(before.date) + ' reading.', before);
+      } else if (billNewer && !saved) {
+        hintLine(f.hint, 'Previous: from the ' + periodLabel(billBefore.period) + ' bill.');
+      }
+      if (record) {
+        hintLine(f.hint, 'Current: from the ' + shortDate(record.date) + ' reading.', record);
+      } else {
+        hintLine(f.hint, 'No reading saved for ' + periodLabel(period) + ' yet.' +
+          (meter === 2 ? ' Leave both blank if this submeter is not in use.' : ''));
+      }
+      var link = document.createElement('a');
+      link.href = '#readings';
+      link.textContent = record ? 'Change readings' : 'Add it on the Readings page';
+      link.addEventListener('click', function () { setReadMeter(meter); });
+      var line = document.createElement('div');
+      line.appendChild(link);
+      f.hint.appendChild(line);
+    });
+  }
+
+  // Keeps typed numbers when only the month changes; clears them when leaving a saved bill.
+  function showPeriod() {
+    var period = selectedPeriod();
+    var saved = findBill(period);
+    if (saved) {
+      el.bill.value = saved.bill;
+      el.totalKwh.value = saved.totalKwh === null ? '' : saved.totalKwh;
+      el.previous.value = saved.previous;
+      el.current.value = saved.current;
+      el.previous2.value = hasSub2(saved) ? saved.previous2 : '';
+      el.current2.value = hasSub2(saved) ? saved.current2 : '';
+      el.rate.value = Number(saved.rate.toFixed(4));
+      showingSaved = true;
+    } else if (showingSaved) {
+      [el.bill, el.totalKwh, el.previous, el.current, el.previous2, el.current2, el.rate]
+        .forEach(function (input) { input.value = ''; });
+      showingSaved = false;
+    } else {
+      [el.previous, el.current, el.previous2, el.current2].forEach(function (input) {
+        if (input.readOnly) input.value = '';
+      });
+    }
+    applyRecords(period, saved);
+    render();
+  }
+
+  function selectPeriod(period) {
+    var parts = period.split('-');
+    setYears(Number(parts[0]));
+    el.year.value = parts[0];
+    el.month.value = String(Number(parts[1]) - 1);
+    showPeriod();
+  }
+
+  function saveBill() {
+    if (!current) return;
+    var i = current.input;
+    var existing = findBill(i.period);
+    var record = {
+      period: i.period, bill: i.bill, totalKwh: i.totalKwh, previous: i.previous,
+      current: i.current, previous2: i.previous2, current2: i.current2,
+      rate: i.rate, paid: existing ? existing.paid : false
+    };
+    if (existing) {
+      state.bills[state.bills.indexOf(existing)] = record;
+    } else {
+      state.bills.push(record);
+    }
+    var ok = persist();
+    renderHistory();
+    showPeriod();
+    setStatus(ok
+      ? (existing ? 'Updated ' : 'Saved ') + periodLabel(i.period) + '.'
+      : 'Could not save. This browser is blocking storage, so the bill will be lost when you close the page.');
+  }
+
+  function messageText() {
+    var i = current.input, r = current.result;
+    var lines = [
+      'Meralco bill: ' + periodLabel(i.period),
+      'Rate: ' + ratePeso(i.rate) + ' per kWh',
+      '',
+      state.subName + ': ' + num(i.previous) + ' to ' + num(i.current) + ' (' + kwh(r.subKwh) + ')',
+      'Amount to pay: ' + peso(r.subAmount)
+    ];
+    if (r.has2) {
+      lines.push('', state.sub2Name + ': ' + num(i.previous2) + ' to ' + num(i.current2) + ' (' + kwh(r.sub2Kwh) + ')',
+        'Amount to pay: ' + peso(r.sub2Amount));
+    }
+    return lines.join('\n');
+  }
+
+  function copyMessage() {
+    if (!current) return;
+    var text = messageText();
+    var done = function () { setStatus('Message copied. Paste it into your chat.'); };
+    var fallback = function () {
+      var area = document.createElement('textarea');
+      area.value = text;
+      area.setAttribute('readonly', '');
+      area.style.position = 'fixed';
+      area.style.opacity = '0';
+      document.body.appendChild(area);
+      area.select();
+      var ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) { /* reported below */ }
+      document.body.removeChild(area);
+      if (ok) done(); else setStatus('Could not copy on this browser.');
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, fallback);
+    } else {
+      fallback();
+    }
+  }
+
+  function renderHistory() {
+    var list = el.historyList;
+    list.textContent = '';
+    el.historyEmpty.hidden = state.bills.length > 0;
+
+    state.bills.slice().sort(function (a, b) { return a.period < b.period ? 1 : -1; }).forEach(function (b) {
+      var r = compute(b);
+      var li = document.createElement('li');
+      li.className = 'bill';
+
+      var open = document.createElement('button');
+      open.type = 'button';
+      open.className = 'bill-month';
+      var title = document.createElement('strong');
+      title.textContent = periodLabel(b.period);
+      open.appendChild(title);
+      var sub = document.createElement('small');
+      sub.textContent = state.subName + ': ' + kwh(r.subKwh);
+      open.appendChild(sub);
+      if (r.has2) {
+        var sub2 = document.createElement('small');
+        sub2.textContent = state.sub2Name + ': ' + kwh(r.sub2Kwh);
+        open.appendChild(sub2);
+      }
+      open.addEventListener('click', function () {
+        selectPeriod(b.period);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+
+      var tools = document.createElement('div');
+      tools.className = 'bill-tools';
+
+      var paid = document.createElement('label');
+      paid.className = 'paid';
+      var box = document.createElement('input');
+      box.type = 'checkbox';
+      box.checked = b.paid;
+      box.addEventListener('change', function () {
+        b.paid = box.checked;
+        persist();
+      });
+      paid.appendChild(box);
+      paid.appendChild(document.createTextNode('Paid'));
+
+      var remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'remove';
+      remove.textContent = 'Delete';
+      remove.setAttribute('aria-label', 'Delete ' + periodLabel(b.period));
+      remove.addEventListener('click', function () {
+        if (!window.confirm('Delete the ' + periodLabel(b.period) + ' bill?')) return;
+        state.bills.splice(state.bills.indexOf(b), 1);
+        persist();
+        renderHistory();
+        if (selectedPeriod() === b.period) showingSaved = false;
+        render();
+      });
+
+      tools.appendChild(paid);
+      tools.appendChild(remove);
+
+      li.appendChild(open);
+      li.appendChild(moneyCell('sub', state.subName, r.subAmount));
+      li.appendChild(moneyCell('sub', state.sub2Name, r.has2 ? r.sub2Amount : null));
+      li.appendChild(moneyCell('main', state.mainName, r.mainAmount));
+      li.appendChild(tools);
+      list.appendChild(li);
+    });
+  }
+
+  function moneyCell(kind, name, amount) {
+    var cell = document.createElement('div');
+    cell.className = 'money ' + kind;
+    var label = document.createElement('small');
+    label.textContent = name;
+    var value = document.createElement('span');
+    value.textContent = amount === null ? '—' : peso(amount);
+    cell.appendChild(label);
+    cell.appendChild(value);
+    return cell;
+  }
+
+  // Photos are too big for localStorage, so they live in IndexedDB, keyed by reading month.
+  function openDb() {
+    if (!openDb.promise) {
+      openDb.promise = new Promise(function (resolve, reject) {
+        if (!window.indexedDB) { reject(new Error('IndexedDB unavailable')); return; }
+        var request = indexedDB.open('submeter-bill-split', 1);
+        request.onupgradeneeded = function () { request.result.createObjectStore('photos'); };
+        request.onsuccess = function () { resolve(request.result); };
+        request.onerror = function () { reject(request.error); };
+      });
+    }
+    return openDb.promise;
+  }
+
+  function photoTx(mode, work) {
+    return openDb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction('photos', mode);
+        var request = work(tx.objectStore('photos'));
+        tx.oncomplete = function () { resolve(request ? request.result : undefined); };
+        tx.onerror = tx.onabort = function () { reject(tx.error); };
+      });
+    });
+  }
+
+  function getPhoto(period) { return photoTx('readonly', function (s) { return s.get(period); }); }
+  function putPhoto(period, blob) { return photoTx('readwrite', function (s) { return s.put(blob, period); }); }
+  function deletePhoto(period) { return photoTx('readwrite', function (s) { return s.delete(period); }); }
+
+  function shrinkPhoto(file) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        URL.revokeObjectURL(url);
+        var attempt = function (scale, quality) {
+          var canvas = document.createElement('canvas');
+          canvas.width = Math.round(img.naturalWidth * scale);
+          canvas.height = Math.round(img.naturalHeight * scale);
+          canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+          canvas.toBlob(function (blob) {
+            if (!blob) reject(new Error('Could not process photo'));
+            else if (blob.size <= PHOTO_MAX_BYTES) resolve(blob);
+            else if (canvas.width < 400) reject(new Error('Photo too large'));
+            else attempt(scale * 0.8, Math.max(0.6, quality - 0.1));
+          }, 'image/jpeg', quality);
+        };
+        attempt(Math.min(1, PHOTO_MAX_SIZE / Math.max(img.naturalWidth, img.naturalHeight)), 0.82);
+      };
+      img.onerror = function () {
+        URL.revokeObjectURL(url);
+        reject(new Error('Could not open photo'));
+      };
+      img.src = url;
+    });
+  }
+
+  function setPreview(blob) {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    previewUrl = blob ? URL.createObjectURL(blob) : null;
+    el.photoPreview.hidden = !blob;
+    if (blob) el.photoPreview.src = previewUrl; else el.photoPreview.removeAttribute('src');
+    el.photoBtn.textContent = blob ? 'Change photo' : 'Add photo';
+    el.photoRemove.hidden = !blob;
+  }
+
+  function setReadMeter(meter) {
+    readMeter = meter;
+    el.meterBtn1.setAttribute('aria-pressed', String(meter === 1));
+    el.meterBtn2.setAttribute('aria-pressed', String(meter === 2));
+    renderReadings();
+    loadReadingForm();
+  }
+
+  function renderNames() {
+    el.meterBtn1.textContent = state.subName;
+    el.meterBtn2.textContent = state.sub2Name;
+    el.subLegend.textContent = state.subName + ' reading';
+    el.sub2Legend.textContent = state.sub2Name + ' reading';
+    el.readLegend.textContent = meterName(readMeter) + ' reading';
+    el.readListTitle.textContent = meterName(readMeter) + ' readings';
+  }
+
+  function loadReadingForm() {
+    var period = periodOf(el.readMonth, el.readYear);
+    var meter = readMeter;
+    var record = findReading(period, meter);
+    pendingPhoto = null;
+    removePhoto = false;
+    renderNames();
+    el.readDate.value = record ? record.date : period + '-' + READING_DAY;
+    el.readValue.value = record ? record.value : '';
+    el.readFormTitle.textContent = record ? 'Edit reading' : 'Save a reading';
+    el.readSave.textContent = record ? 'Update reading' : 'Save reading';
+    setPreview(null);
+    if (record && record.photo) {
+      getPhoto(photoKey(record)).then(function (blob) {
+        if (blob && periodOf(el.readMonth, el.readYear) === period && readMeter === meter && !pendingPhoto && !removePhoto) setPreview(blob);
+      }).catch(function () {
+        setStatus('Could not load the saved photo.', el.readStatus);
+      });
+    }
+    checkReading();
+  }
+
+  function selectReadingPeriod(period) {
+    var parts = period.split('-');
+    setYears(Number(parts[0]));
+    el.readYear.value = parts[0];
+    el.readMonth.value = String(Number(parts[1]) - 1);
+    loadReadingForm();
+  }
+
+  function checkReading() {
+    var period = periodOf(el.readMonth, el.readYear);
+    var value = readNumber(el.readValue);
+    var before = readingBefore(period, readMeter);
+    var after = readingAfter(period, readMeter);
+    el.readAlerts.textContent = '';
+    el.readCheck.hidden = true;
+
+    if (value !== null && value < 0) addAlert('error', 'A reading cannot be negative.', el.readAlerts);
+    if (el.readDate.value > todayISO()) addAlert('warn', 'This date is in the future. Check it before saving.', el.readAlerts);
+    if (value !== null && before && value < before.value) {
+      addAlert('warn', 'This is lower than the ' + shortDate(before.date) + ' reading of ' + num(before.value) + '. Check the number.', el.readAlerts);
+    } else if (value !== null && after && value > after.value) {
+      addAlert('warn', 'This is higher than the ' + shortDate(after.date) + ' reading of ' + num(after.value) + '. Check the number.', el.readAlerts);
+    } else if (value !== null && before) {
+      el.readCheck.hidden = false;
+      el.readCheck.textContent = kwh(round(value - before.value)) + ' used since the ' + shortDate(before.date) + ' reading.';
+    }
+    el.readSave.disabled = value === null || value < 0 || !el.readDate.value || photoBusy;
+  }
+
+  function saveReading() {
+    var period = periodOf(el.readMonth, el.readYear);
+    var existing = findReading(period, readMeter);
+    var now = new Date().toISOString();
+    var photoWork = Promise.resolve(existing ? existing.photo : false);
+    var record = {
+      period: period, meter: readMeter, date: el.readDate.value, value: readNumber(el.readValue), photo: false,
+      savedAt: existing && existing.savedAt ? existing.savedAt : now, editedAt: existing ? now : null
+    };
+
+    if (pendingPhoto) {
+      photoWork = putPhoto(photoKey(record), pendingPhoto).then(function () {
+        if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+        return true;
+      });
+    } else if (removePhoto) {
+      photoWork = deletePhoto(photoKey(record)).then(function () { return false; });
+    }
+
+    el.readSave.disabled = true;
+    var photoFailed = false;
+    photoWork.catch(function () {
+      photoFailed = true;
+      return existing ? existing.photo : false;
+    }).then(function (hasPhoto) {
+      record.photo = hasPhoto;
+      if (existing) {
+        state.readings[state.readings.indexOf(existing)] = record;
+      } else {
+        state.readings.push(record);
+      }
+      var ok = persist();
+      renderReadings();
+      setYears();
+      showPeriod();
+      loadReadingForm();
+      setStatus(!ok
+        ? 'Could not save. This browser is blocking storage, so the reading will be lost when you close the page.'
+        : photoFailed
+          ? 'Reading saved, but the photo could not be stored. Try adding it again.'
+          : (existing ? 'Updated the ' : 'Saved the ') + meterName(record.meter) + ' reading for ' + shortDate(record.date) + (record.photo ? ' with photo.' : ' without a photo.'),
+        el.readStatus);
+    });
+  }
+
+  function showPhoto(blob, caption, filename) {
+    if (dialogUrl) URL.revokeObjectURL(dialogUrl);
+    dialogUrl = URL.createObjectURL(blob);
+    el.photoLarge.src = dialogUrl;
+    el.photoLarge.alt = 'Submeter photo: ' + caption;
+    el.photoCaption.textContent = caption;
+    el.photoDownload.href = dialogUrl;
+    el.photoDownload.download = filename;
+    el.photoDialog.showModal();
+  }
+
+  function openPhoto(record) {
+    getPhoto(photoKey(record)).then(function (blob) {
+      if (!blob) throw new Error('Photo missing');
+      showPhoto(blob, meterName(record.meter) + ', ' + shortDate(record.date) + ' reading: ' + num(record.value),
+        'submeter' + record.meter + '-' + record.date + '.jpg');
+    }).catch(function () {
+      window.alert('This photo could not be opened on this device.');
+    });
+  }
+
+  function renderReminder() {
+    var today = todayISO();
+    var period = today.slice(0, 7);
+    // Submeter 2 is only expected once it has a reading or a bill of its own.
+    var inUse2 = readingsNewestFirst(2).length > 0 || state.bills.some(hasSub2);
+    var missing = [1, 2].filter(function (meter) {
+      return (meter === 1 || inUse2) && !findReading(period, meter);
+    }).map(meterName);
+    var due = Number(today.slice(8)) >= Number(READING_DAY) && missing.length > 0;
+    el.readReminder.hidden = !due;
+    if (due) el.readReminder.textContent = 'Reading day is the 26th. No ' + periodLabel(period) + ' reading is saved yet for ' + missing.join(' and ') + '.';
+  }
+
+  function toolButton(text, label, handler) {
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = text;
+    button.setAttribute('aria-label', label);
+    button.addEventListener('click', handler);
+    return button;
+  }
+
+  function renderReadings() {
+    var renderId = ++readRenderId;
+    thumbUrls.forEach(function (url) { URL.revokeObjectURL(url); });
+    thumbUrls = [];
+    el.readList.textContent = '';
+    renderReminder();
+
+    var sorted = readingsNewestFirst(readMeter);
+    el.readEmpty.hidden = sorted.length > 0;
+    sorted.forEach(function (r, i) {
+      var older = sorted[i + 1];
+      var name = shortDate(r.date);
+      var li = document.createElement('li');
+      li.className = 'reading';
+
+      var slot;
+      if (r.photo) {
+        slot = document.createElement('button');
+        slot.type = 'button';
+        slot.className = 'thumb';
+        slot.setAttribute('aria-label', 'View photo for ' + name);
+        slot.addEventListener('click', function () { openPhoto(r); });
+        getPhoto(photoKey(r)).then(function (blob) {
+          if (!blob || renderId !== readRenderId) return;
+          var url = URL.createObjectURL(blob);
+          thumbUrls.push(url);
+          var img = document.createElement('img');
+          img.src = url;
+          img.alt = '';
+          slot.appendChild(img);
+        }).catch(function () { /* the thumbnail stays blank; opening it reports the problem */ });
+      } else {
+        slot = document.createElement('div');
+        slot.className = 'no-photo';
+        slot.textContent = 'No photo';
+      }
+
+      var info = document.createElement('div');
+      info.className = 'reading-info';
+      var title = document.createElement('strong');
+      title.textContent = periodLabel(r.period);
+      var value = document.createElement('span');
+      value.className = 'value';
+      value.textContent = num(r.value);
+      var detail = document.createElement('small');
+      detail.textContent = 'Read ' + name + (older ? ' · ' + kwh(round(r.value - older.value)) + ' used' : '');
+      info.appendChild(title);
+      info.appendChild(value);
+      info.appendChild(detail);
+      if (r.savedAt) {
+        var stamp = document.createElement('small');
+        stamp.textContent = 'Saved ' + dateTime(r.savedAt) + (r.editedAt ? ' · Edited ' + dateTime(r.editedAt) : '');
+        info.appendChild(stamp);
+      }
+
+      var tools = document.createElement('div');
+      tools.className = 'reading-tools';
+      tools.appendChild(toolButton('Open bill', 'Open bill for ' + periodLabel(r.period), function () {
+        selectPeriod(r.period);
+        location.hash = 'bills';
+      }));
+      tools.appendChild(toolButton('Edit', 'Edit reading for ' + periodLabel(r.period), function () {
+        selectReadingPeriod(r.period);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }));
+      tools.appendChild(toolButton('Delete', 'Delete reading for ' + periodLabel(r.period), function () {
+        if (!window.confirm('Delete the ' + name + ' reading' + (r.photo ? ' and its photo' : '') + '?')) return;
+        state.readings.splice(state.readings.indexOf(r), 1);
+        persist();
+        if (r.photo) deletePhoto(photoKey(r)).catch(function () { /* the record is gone, so the orphan is never shown */ });
+        renderReadings();
+        showPeriod();
+        if (periodOf(el.readMonth, el.readYear) === r.period) loadReadingForm(); else checkReading();
+      }));
+
+      li.appendChild(slot);
+      li.appendChild(info);
+      li.appendChild(tools);
+      el.readList.appendChild(li);
+    });
+  }
+
+  function route() {
+    var readings = location.hash === '#readings';
+    el.viewBill.hidden = readings;
+    el.viewReadings.hidden = !readings;
+    if (readings) {
+      el.navReadings.setAttribute('aria-current', 'page');
+      el.navBill.removeAttribute('aria-current');
+    } else {
+      el.navBill.setAttribute('aria-current', 'page');
+      el.navReadings.removeAttribute('aria-current');
+    }
+    window.scrollTo(0, 0);
+  }
+
+  function nextPeriod(period) {
+    var parts = period.split('-');
+    var date = new Date(Number(parts[0]), Number(parts[1]), 1);
+    return date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0');
+  }
+
+  function blobToDataUrl(blob) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onload = function () { resolve(reader.result); };
+      reader.onerror = function () { reject(reader.error); };
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  function dataUrlToBlob(url) {
+    var match = typeof url === 'string' && /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(url);
+    if (!match) return null;
+    try {
+      var binary = atob(match[2]);
+      var bytes = new Uint8Array(binary.length);
+      for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      return new Blob([bytes], { type: match[1] });
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function exportData() {
+    var photos = {};
+    var missing = 0;
+    setStatus('Preparing backup...', el.backupStatus);
+    Promise.all(state.readings.filter(function (r) { return r.photo; }).map(function (r) {
+      return getPhoto(photoKey(r)).then(blobToDataUrl).then(function (url) {
+        photos[photoKey(r)] = url;
+      }).catch(function () { missing++; });
+    })).then(function () {
+      var backup = Object.assign({}, state, { photos: photos });
+      var blob = new Blob([JSON.stringify(backup)], { type: 'application/json' });
+      var url = URL.createObjectURL(blob);
+      var link = document.createElement('a');
+      link.href = url;
+      link.download = 'submeter-backup-' + todayISO() + '.json';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+      setStatus(missing ? 'Backup downloaded, but ' + missing + ' photo(s) could not be included.' : 'Backup downloaded.', el.backupStatus);
+    });
+  }
+
+  function start() {
+    var thisMonth = todayISO().slice(0, 7);
+    var latest = readingsNewestFirst()[0];
+    var latest1 = readingsNewestFirst(1)[0];
+    // A bill arrives after the 26th, so open the newest reading that has no bill yet.
+    var billPeriod = latest && !findBill(latest.period) ? latest.period : thisMonth;
+    var readPeriod = latest1 && latest1.period >= thisMonth ? nextPeriod(latest1.period) : thisMonth;
+    setYears();
+    setYears(Number(billPeriod.slice(0, 4)));
+    setYears(Number(readPeriod.slice(0, 4)));
+    el.year.value = billPeriod.slice(0, 4);
+    el.month.value = String(Number(billPeriod.slice(5)) - 1);
+    el.readYear.value = readPeriod.slice(0, 4);
+    el.readMonth.value = String(Number(readPeriod.slice(5)) - 1);
+    el.mainName.value = state.mainName;
+    el.subName.value = state.subName;
+    el.sub2Name.value = state.sub2Name;
+
+    renderHistory();
+    renderReadings();
+    showPeriod();
+    loadReadingForm();
+    route();
+  }
+
+  function importData(file) {
+    var reader = new FileReader();
+    reader.onload = function () {
+      var data;
+      try { data = JSON.parse(reader.result); } catch (e) { data = null; }
+      if (!data || !Array.isArray(data.bills)) {
+        setStatus('That file is not a valid backup.', el.backupStatus);
+        return;
+      }
+      if (!window.confirm('Replace the bills, readings and photos on this device with this backup?')) return;
+      state.bills = [];
+      state.readings = [];
+      applyData(data);
+
+      var blobs = {};
+      state.readings.forEach(function (r) {
+        var blob = data.photos ? dataUrlToBlob(data.photos[photoKey(r)]) : null;
+        if (blob) blobs[photoKey(r)] = blob;
+        r.photo = !!blob;
+      });
+
+      var photosFailed = false;
+      photoTx('readwrite', function (store) {
+        store.clear();
+        Object.keys(blobs).forEach(function (period) { store.put(blobs[period], period); });
+      }).catch(function () {
+        photosFailed = true;
+        state.readings.forEach(function (r) { r.photo = false; });
+      }).then(function () {
+        persist();
+        el.mainName.value = state.mainName;
+        el.subName.value = state.subName;
+        el.sub2Name.value = state.sub2Name;
+        setYears();
+        showingSaved = true;
+        renderHistory();
+        renderReadings();
+        showPeriod();
+        loadReadingForm();
+        var summary = state.bills.length + ' bill(s), ' + state.readings.length + ' reading(s)';
+        setStatus(photosFailed ? 'Restored ' + summary + ', but the photos could not be stored.' : 'Restored ' + summary + ', ' + Object.keys(blobs).length + ' photo(s).', el.backupStatus);
+      });
+    };
+    reader.onerror = function () { setStatus('Could not read that file.', el.backupStatus); };
+    reader.readAsText(file);
+  }
+
+  function init() {
+    MONTHS.forEach(function (name, i) {
+      var o = document.createElement('option');
+      o.value = String(i);
+      o.textContent = name;
+      el.month.appendChild(o);
+      el.readMonth.appendChild(o.cloneNode(true));
+    });
+
+    el.form.addEventListener('submit', function (e) { e.preventDefault(); });
+    el.form.addEventListener('input', function (e) {
+      if (e.target !== el.month && e.target !== el.year) render();
+    });
+    el.month.addEventListener('change', showPeriod);
+    el.year.addEventListener('change', showPeriod);
+    el.save.addEventListener('click', saveBill);
+    el.copy.addEventListener('click', copyMessage);
+    el.exportBtn.addEventListener('click', exportData);
+    el.importBtn.addEventListener('click', function () { el.importFile.click(); });
+    el.importFile.addEventListener('change', function () {
+      if (el.importFile.files[0]) importData(el.importFile.files[0]);
+      el.importFile.value = '';
+    });
+
+    [['mainName', 'Main house'], ['subName', 'Submeter 1'], ['sub2Name', 'Submeter 2']].forEach(function (pair) {
+      el[pair[0]].addEventListener('input', function () {
+        state[pair[0]] = el[pair[0]].value.trim() || pair[1];
+        persist();
+        renderNames();
+        render();
+        renderHistory();
+      });
+    });
+    el.meterBtn1.addEventListener('click', function () { setReadMeter(1); });
+    el.meterBtn2.addEventListener('click', function () { setReadMeter(2); });
+
+    el.readForm.addEventListener('submit', function (e) { e.preventDefault(); });
+    el.readDate.addEventListener('input', checkReading);
+    el.readValue.addEventListener('input', checkReading);
+    el.readMonth.addEventListener('change', loadReadingForm);
+    el.readYear.addEventListener('change', loadReadingForm);
+    el.readSave.addEventListener('click', saveReading);
+    el.photoBtn.addEventListener('click', function () { el.photoFile.click(); });
+    el.photoRemove.addEventListener('click', function () {
+      pendingPhoto = null;
+      removePhoto = true;
+      setPreview(null);
+    });
+    el.photoFile.addEventListener('change', function () {
+      var file = el.photoFile.files[0];
+      el.photoFile.value = '';
+      if (!file) return;
+      photoBusy = true;
+      checkReading();
+      shrinkPhoto(file).then(function (blob) {
+        pendingPhoto = blob;
+        removePhoto = false;
+        setPreview(blob);
+      }).catch(function () {
+        setStatus('That photo could not be opened. Try a JPG or PNG photo.', el.readStatus);
+      }).then(function () {
+        photoBusy = false;
+        checkReading();
+      });
+    });
+    el.photoClose.addEventListener('click', function () { el.photoDialog.close(); });
+    window.addEventListener('hashchange', route);
+
+    // With the app open in two tabs, each picks up what the other saved instead of overwriting it.
+    window.addEventListener('storage', function (event) {
+      if (event.key !== STORAGE_KEY) return;
+      loadState();
+      setYears();
+      renderNames();
+      renderHistory();
+      renderReadings();
+      render();
+    });
+
+    loadState();
+    start();
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>
