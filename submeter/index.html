@@ -197,12 +197,13 @@
   .history-list { list-style: none; margin: 0; padding: 0; }
   .bill {
     display: grid;
-    grid-template-columns: minmax(0, 1.3fr) repeat(3, minmax(0, 1fr)) auto;
+    grid-template-columns: minmax(0, 1.3fr) repeat(2, minmax(0, 1fr)) auto;
     gap: 6px 14px;
     align-items: center;
     padding: 8px 0;
     border-top: 1px solid var(--line);
   }
+  .bill.two { grid-template-columns: minmax(0, 1.3fr) repeat(3, minmax(0, 1fr)) auto; }
   .bill-month { background: none; border: 0; padding: 0; min-height: 44px; text-align: left; color: inherit; font-weight: 400; }
   .bill-month:hover { background: none; }
   .bill-month strong { display: block; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
@@ -214,7 +215,8 @@
   .paid input { width: 20px; min-height: 20px; height: 20px; accent-color: var(--accent); }
   .remove { padding: 6px 10px; font-size: 0.875rem; font-weight: 400; color: var(--muted); border-color: var(--line); }
   @media (max-width: 560px) {
-    .bill { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .bill { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .bill.two { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .bill-month, .bill-tools { grid-column: 1 / -1; }
     .bill-tools { justify-content: space-between; }
     .amount { font-size: 2.125rem; }
@@ -338,7 +340,7 @@
         <div class="hint" id="previousHint"></div>
       </fieldset>
 
-      <fieldset>
+      <fieldset id="sub2Fields">
         <legend id="sub2Legend">Submeter 2 reading</legend>
         <div class="row">
           <label class="field"><span>Previous</span><input class="meter" id="previous2" type="number" inputmode="decimal" min="0" step="any" placeholder="00000"></label>
@@ -406,7 +408,7 @@
 
   <div id="viewReadings" hidden>
     <p class="alert warn reminder" id="readReminder" hidden></p>
-    <div class="meter-switch" role="group" aria-label="Which submeter">
+    <div class="meter-switch" id="meterSwitch" role="group" aria-label="Which submeter">
       <button type="button" id="meterBtn1" aria-pressed="true">Submeter 1</button>
       <button type="button" id="meterBtn2" aria-pressed="false">Submeter 2</button>
     </div>
@@ -457,12 +459,13 @@
 
   <section class="card history">
     <details>
-      <summary>Names and backup</summary>
+      <summary>Settings and backup</summary>
       <div class="details-body">
+        <label class="paid"><input type="checkbox" id="useSub2"> Use Submeter 2</label>
         <div class="row">
           <label class="field"><span>Main house</span><input id="mainName" maxlength="40"></label>
           <label class="field"><span>Submeter 1</span><input id="subName" maxlength="40"></label>
-          <label class="field"><span>Submeter 2</span><input id="sub2Name" maxlength="40"></label>
+          <label class="field" id="sub2NameField"><span>Submeter 2</span><input id="sub2Name" maxlength="40"></label>
         </div>
         <div>
           <p class="hint">Bills, readings and photos stay only in this browser on this device. They are not uploaded anywhere. Download a backup regularly to keep them safe or move them to another device.</p>
@@ -513,10 +516,11 @@
     'photoDialog', 'photoLarge', 'photoCaption', 'photoDownload', 'photoClose',
     'previous2', 'current2', 'previousHint2', 'subLegend', 'sub2Legend', 'payBoxes', 'sub2Box',
     'sub2Label', 'sub2Amount', 'barSub2', 'legendSub2', 'subUsageLabel', 'sub2UsageRow',
-    'sub2UsageLabel', 'sub2Usage', 'sub2Name', 'meterBtn1', 'meterBtn2', 'readLegend', 'readListTitle'
+    'sub2UsageLabel', 'sub2Usage', 'sub2Name', 'meterBtn1', 'meterBtn2', 'readLegend', 'readListTitle',
+    'useSub2', 'sub2Fields', 'meterSwitch', 'sub2NameField'
   ].forEach(function (id) { el[id] = $(id); });
 
-  var state = { bills: [], readings: [], mainName: 'Main house', subName: 'Submeter 1', sub2Name: 'Submeter 2' };
+  var state = { bills: [], readings: [], mainName: 'Main house', subName: 'Submeter 1', sub2Name: 'Submeter 2', useSub2: true };
   var readMeter = 1;
   var showingSaved = false;
   var current = null;
@@ -585,6 +589,7 @@
     if (typeof data.mainName === 'string' && data.mainName.trim()) state.mainName = data.mainName.slice(0, 40);
     if (typeof data.subName === 'string' && data.subName.trim()) state.subName = data.subName.slice(0, 40);
     if (typeof data.sub2Name === 'string' && data.sub2Name.trim()) state.sub2Name = data.sub2Name.slice(0, 40);
+    if (typeof data.useSub2 === 'boolean') state.useSub2 = data.useSub2;
     // Older saves and backups stored earlier default names.
     if (state.subName === 'Submeter family' || state.subName === 'Submeter') state.subName = 'Submeter 1';
   }
@@ -694,15 +699,31 @@
     return result;
   }
 
+  // A saved bill that already has Submeter 2 shows it even when the setting is off,
+  // so opening and saving that bill again can't quietly drop its readings.
+  function sub2Shown() {
+    var saved = findBill(selectedPeriod());
+    return state.useSub2 || !!(saved && hasSub2(saved));
+  }
+
+  function updateSub2Visibility() {
+    el.sub2Fields.hidden = !sub2Shown();
+    el.meterSwitch.hidden = !state.useSub2;
+    el.sub2NameField.hidden = !state.useSub2;
+    el.useSub2.checked = state.useSub2;
+    if (!state.useSub2 && readMeter === 2) setReadMeter(1);
+  }
+
   function readForm() {
+    var show2 = sub2Shown();
     return {
       period: selectedPeriod(),
       bill: readNumber(el.bill),
       totalKwh: readNumber(el.totalKwh),
       previous: readNumber(el.previous),
       current: readNumber(el.current),
-      previous2: readNumber(el.previous2),
-      current2: readNumber(el.current2),
+      previous2: show2 ? readNumber(el.previous2) : null,
+      current2: show2 ? readNumber(el.current2) : null,
       rate: readNumber(el.rate)
     };
   }
@@ -916,6 +937,7 @@
       });
     }
     applyRecords(period, saved);
+    updateSub2Visibility();
     render();
   }
 
@@ -1051,8 +1073,10 @@
       tools.appendChild(remove);
 
       li.appendChild(open);
+      var two = state.useSub2 || r.has2;
+      li.classList.toggle('two', two);
       li.appendChild(moneyCell('sub', state.subName, r.subAmount));
-      li.appendChild(moneyCell('sub', state.sub2Name, r.has2 ? r.sub2Amount : null));
+      if (two) li.appendChild(moneyCell('sub', state.sub2Name, r.has2 ? r.sub2Amount : null));
       li.appendChild(moneyCell('main', state.mainName, r.mainAmount));
       li.appendChild(tools);
       list.appendChild(li);
@@ -1275,7 +1299,7 @@
     var today = todayISO();
     var period = today.slice(0, 7);
     // Submeter 2 is only expected once it has a reading or a bill of its own.
-    var inUse2 = readingsNewestFirst(2).length > 0 || state.bills.some(hasSub2);
+    var inUse2 = state.useSub2 && (readingsNewestFirst(2).length > 0 || state.bills.some(hasSub2));
     var missing = [1, 2].filter(function (meter) {
       return (meter === 1 || inUse2) && !findReading(period, meter);
     }).map(meterName);
@@ -1545,6 +1569,14 @@
         renderHistory();
       });
     });
+    el.useSub2.addEventListener('change', function () {
+      state.useSub2 = el.useSub2.checked;
+      persist();
+      updateSub2Visibility();
+      render();
+      renderHistory();
+      renderReminder();
+    });
     el.meterBtn1.addEventListener('click', function () { setReadMeter(1); });
     el.meterBtn2.addEventListener('click', function () { setReadMeter(2); });
 
@@ -1586,6 +1618,7 @@
       loadState();
       setYears();
       renderNames();
+      updateSub2Visibility();
       renderHistory();
       renderReadings();
       render();
